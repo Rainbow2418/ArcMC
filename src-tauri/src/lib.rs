@@ -21,6 +21,38 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .setup(|app| {
+            #[cfg(target_os = "windows")]
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.with_webview(|webview| {
+                        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+                        use windows_core::Interface;
+
+                        unsafe {
+                            let controller = webview.controller();
+                            if let Ok(core) = controller.CoreWebView2() {
+                                if let Ok(settings) = core.Settings() {
+                                    let allow_devtools = std::env::var("MC_LAUNCHER_DEVTOOLS")
+                                        .as_deref()
+                                        == Ok("1");
+                                    if !allow_devtools {
+                                        let _ = settings.SetAreDevToolsEnabled(false);
+                                    }
+                                    let _ = settings.SetIsZoomControlEnabled(false);
+                                    let _ = settings.SetIsStatusBarEnabled(false);
+                                    let _ = settings.SetIsBuiltInErrorPageEnabled(false);
+                                    if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
+                                        let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::config::get_config,
             commands::config::save_config,

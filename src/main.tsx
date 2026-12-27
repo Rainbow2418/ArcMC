@@ -19,16 +19,47 @@ window.addEventListener('contextmenu', (e) => {
   e.preventDefault();
 });
 
-// Block accidental browser print/save/navigation hotkeys
+// Block accidental browser print/save/find/refresh/devtools/zoom/navigation hotkeys
 window.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
-  if ((e.ctrlKey || e.metaKey) && (key === 'p' || key === 's')) {
+  const ctrl = e.ctrlKey || e.metaKey;
+
+  if (
+    ['f3', 'f5', 'f7', 'f12', 'browserback', 'browserforward', 'browserrefresh'].includes(key)
+  ) {
     e.preventDefault();
+    return;
   }
+
+  if (ctrl && !e.shiftKey && ['f', 'g', 'p', 's', 'r', 'u', 'o', '+', '=', '-', '0'].includes(key)) {
+    e.preventDefault();
+    return;
+  }
+
+  if (ctrl && e.shiftKey && ['i', 'j', 'c', 'r'].includes(key)) {
+    e.preventDefault();
+    return;
+  }
+
   if (e.altKey && (key === 'arrowleft' || key === 'arrowright')) {
     e.preventDefault();
   }
 });
+
+// Prevent Ctrl/Cmd + mouse wheel or trackpad pinch zoom
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+    }
+  },
+  { passive: false },
+);
+
+// Prevent dragging files or URLs onto the window from navigating the WebView away
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
