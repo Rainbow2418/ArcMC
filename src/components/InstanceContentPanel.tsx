@@ -515,7 +515,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
 
       {/* Full-width Local Installed Content */}
       {viewMode === 'local' && (
-        <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+        <section key="local" className="glass-card tab-panel-enter flex flex-col gap-3 rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <Package className="h-4 w-4 text-[var(--accent)]" />
@@ -637,7 +637,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
 
       {/* Full-width Online Market (Modrinth / CurseForge) */}
       {viewMode === 'remote' && (
-        <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+        <section key="remote" className="glass-card tab-panel-enter flex flex-col gap-3 rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <Sparkles className="h-4 w-4 text-[var(--accent)]" />

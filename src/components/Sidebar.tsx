@@ -58,14 +58,22 @@ export function Sidebar() {
                   key={id}
                   type="button"
                   onClick={() => setActiveTab(id)}
-                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${
+                  className={`group relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${
                     active
                       ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
                       : 'text-[var(--text-secondary)] hover:bg-white/5 hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="flex-1 truncate">{label}</span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="nav-indicator absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-[var(--accent)] shadow-[0_0_10px_var(--accent)]"
+                    />
+                  )}
+                  <Icon className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                  <span className="flex-1 truncate transition-transform duration-150 group-hover:translate-x-0.5">
+                    {label}
+                  </span>
                   {id === 'home' && runningGames.length > 0 && (
                     <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
                       运行中

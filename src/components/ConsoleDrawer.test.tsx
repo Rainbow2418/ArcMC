@@ -66,5 +66,9 @@ describe('ConsoleDrawer crash analysis card', () => {
     fireEvent.click(screen.getByRole('button', { name: /前往调整内存/i }));
     expect(mockSetActiveTab).toHaveBeenCalledWith('settings');
     expect(mockSetConsoleOpen).toHaveBeenCalledWith(false);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(mockSetConsoleOpen).toHaveBeenCalledTimes(2);
+    expect(mockSetConsoleOpen).toHaveBeenLastCalledWith(false);
   });
 });

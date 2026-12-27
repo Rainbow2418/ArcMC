@@ -66,20 +66,22 @@ function LauncherShell() {
       <div className="relative z-10 flex min-h-0 flex-1">
         <Sidebar />
         <main className="scroller min-w-0 flex-1 overflow-y-auto px-7 py-6">
-          {activeTab === 'home' && <HomePage />}
-          {activeTab === 'instances' && <InstancesPage />}
-          {activeTab === 'download' && <DownloadPage onInstall={startInstallVersion} />}
-          {activeTab === 'multiplayer' && <MultiplayerPage />}
-          {activeTab === 'accounts' && <AccountsPage />}
-          {activeTab === 'theme' && (
-            <ThemePage
-              theme={config.theme}
-              onUpdateTheme={updateTheme}
-              onPickWallpaper={pickWallpaper}
-              onClearWallpaper={clearWallpaper}
-            />
-          )}
-          {activeTab === 'settings' && <SettingsPage />}
+          <div key={activeTab} className="page-enter min-h-full">
+            {activeTab === 'home' && <HomePage />}
+            {activeTab === 'instances' && <InstancesPage />}
+            {activeTab === 'download' && <DownloadPage onInstall={startInstallVersion} />}
+            {activeTab === 'multiplayer' && <MultiplayerPage />}
+            {activeTab === 'accounts' && <AccountsPage />}
+            {activeTab === 'theme' && (
+              <ThemePage
+                theme={config.theme}
+                onUpdateTheme={updateTheme}
+                onPickWallpaper={pickWallpaper}
+                onClearWallpaper={clearWallpaper}
+              />
+            )}
+            {activeTab === 'settings' && <SettingsPage />}
+          </div>
         </main>
       </div>
 
@@ -126,7 +128,7 @@ function LauncherShell() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`glass-panel rounded-xl px-4 py-2.5 text-xs font-medium shadow-xl ${
+            className={`glass-panel toast-enter rounded-xl px-4 py-2.5 text-xs font-medium shadow-xl ${
               t.kind === 'error'
                 ? 'border-rose-500/50 text-rose-300'
                 : t.kind === 'success'

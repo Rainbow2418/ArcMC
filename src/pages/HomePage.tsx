@@ -83,7 +83,7 @@ export function HomePage() {
   const canLaunch = Boolean(activeAccount && selectedVersionId);
 
   return (
-    <div className="flex min-h-full flex-col gap-5 pb-4">
+    <div className="stagger-children flex min-h-full flex-col gap-5 pb-4">
       {/* Hero Instance Card + Quick Actions */}
       <section className="glass-card relative overflow-hidden rounded-3xl p-7">
         <div
@@ -117,27 +117,27 @@ export function HomePage() {
               type="button"
               disabled={!selectedVersion}
               onClick={() => selectedVersion && openContentManager(selectedVersion.id)}
-              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+              className="glass-elevated glass-interactive group flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <Package className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <Package className="h-4 w-4 shrink-0 text-[var(--accent)] transition-transform duration-200 group-hover:scale-110" />
               <span className="truncate">Mod 与光影</span>
             </button>
 
             <button
               type="button"
               onClick={() => api.openPathInExplorer(effectiveGameDir)}
-              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
+              className="glass-elevated glass-interactive group flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
             >
-              <FolderOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <FolderOpen className="h-4 w-4 shrink-0 text-[var(--accent)] transition-transform duration-200 group-hover:scale-110" />
               <span className="truncate">打开游戏目录</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('multiplayer')}
-              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
+              className="glass-elevated glass-interactive group flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
             >
-              <Radio className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <Radio className="h-4 w-4 shrink-0 text-[var(--accent)] transition-transform duration-200 group-hover:scale-110" />
               <span className="flex-1 truncate">多人联机</span>
               {isMultiplayerActive && (
                 <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
@@ -147,9 +147,9 @@ export function HomePage() {
             <button
               type="button"
               onClick={() => setActiveTab('download')}
-              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
+              className="glass-elevated glass-interactive group flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
             >
-              <DownloadCloud className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <DownloadCloud className="h-4 w-4 shrink-0 text-[var(--accent)] transition-transform duration-200 group-hover:scale-110" />
               <span className="truncate">版本下载</span>
             </button>
           </div>
@@ -164,9 +164,9 @@ export function HomePage() {
             setSettingsTab?.('java');
             setActiveTab('settings');
           }}
-          className="glass-card glass-interactive flex items-center gap-3 rounded-2xl p-4 text-left"
+          className="glass-card glass-interactive group flex items-center gap-3 rounded-2xl p-4 text-left"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] transition-transform duration-200 group-hover:scale-110">
             <Cpu className="h-4 w-4" />
           </div>
           <div className="min-w-0">
@@ -183,9 +183,9 @@ export function HomePage() {
             setSettingsTab?.('java');
             setActiveTab('settings');
           }}
-          className="glass-card glass-interactive flex items-center gap-3 rounded-2xl p-4 text-left"
+          className="glass-card glass-interactive group flex items-center gap-3 rounded-2xl p-4 text-left"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] transition-transform duration-200 group-hover:scale-110">
             <HardDrive className="h-4 w-4" />
           </div>
           <div className="min-w-0">
@@ -199,9 +199,9 @@ export function HomePage() {
         <button
           type="button"
           onClick={() => setActiveTab('instances')}
-          className="glass-card glass-interactive flex items-center gap-3 rounded-2xl p-4 text-left"
+          className="glass-card glass-interactive group flex items-center gap-3 rounded-2xl p-4 text-left"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] transition-transform duration-200 group-hover:scale-110">
             <Layers className="h-4 w-4" />
           </div>
           <div className="min-w-0">
@@ -315,7 +315,7 @@ export function HomePage() {
           type="button"
           disabled={!canLaunch}
           onClick={() => selectedVersion && launchVersion(selectedVersion.id)}
-          className="btn-accent flex h-14 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl px-8 text-base font-bold tracking-wide"
+          className="btn-accent btn-launch flex h-14 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl px-8 text-base font-bold tracking-wide"
         >
           <Play className="h-5 w-5 fill-current" />
           <span>启动 Minecraft</span>

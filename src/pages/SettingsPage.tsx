@@ -190,7 +190,7 @@ export function SettingsPage() {
 
       {/* Tab 1: General & Directory */}
       {activeSettingsTab === 'general' && (
-        <div className="flex flex-col gap-5">
+        <div className="tab-panel-enter flex flex-col gap-5">
           <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               <HardDrive className="h-4 w-4" />
@@ -273,7 +273,7 @@ export function SettingsPage() {
 
       {/* Tab 2: Java & Memory */}
       {activeSettingsTab === 'java' && (
-        <div className="flex flex-col gap-5">
+        <div className="tab-panel-enter flex flex-col gap-5">
           <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
@@ -496,7 +496,7 @@ export function SettingsPage() {
 
       {/* Tab 3: Window & Quick Launch */}
       {activeSettingsTab === 'launch' && (
-        <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+        <section className="glass-card tab-panel-enter flex flex-col gap-4 rounded-2xl p-5">
           <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             <Monitor className="h-4 w-4" />
             窗口参数与游戏快捷启动（全局默认）
@@ -653,7 +653,7 @@ export function SettingsPage() {
 
       {/* Tab 4: Network, OAuth & API Keys */}
       {activeSettingsTab === 'network' && (
-        <div className="flex flex-col gap-5">
+        <div className="tab-panel-enter flex flex-col gap-5">
           <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               下载源与并发

@@ -46,7 +46,16 @@ export function ConsoleDrawer() {
     }
   }, [visibleLogs.length, autoScroll, consoleDrawerOpen]);
 
-  if (!consoleDrawerOpen) return null;
+  useEffect(() => {
+    if (!consoleDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConsoleDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [consoleDrawerOpen, setConsoleDrawerOpen]);
 
   const lineColor = (stream: string, line: string) => {
     const upper = line.toUpperCase();
@@ -90,8 +99,14 @@ export function ConsoleDrawer() {
   const crashReport = lastExit?.crashReport;
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/45 backdrop-blur-xs">
-      <div className="glass-panel flex h-full w-full max-w-2xl flex-col border-y-0 border-r-0 p-5 shadow-2xl">
+    <div
+      hidden={!consoleDrawerOpen}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setConsoleDrawerOpen(false);
+      }}
+      className="drawer-backdrop fixed inset-0 z-40 bg-black/45 backdrop-blur-xs"
+    >
+      <div className="glass-panel drawer-panel flex h-full w-full max-w-2xl flex-col border-y-0 border-r-0 p-5 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
           <div className="flex items-center gap-2 text-sm font-bold">
             <Terminal className="h-4 w-4 text-[var(--accent)]" />

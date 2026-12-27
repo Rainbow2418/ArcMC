@@ -1,4 +1,5 @@
 import { CheckCircle2, Download, Loader2, X, XCircle } from 'lucide-react';
+import { useEffect } from 'react';
 import { useAppStore } from '../store/appStore';
 
 function formatSpeed(bps: number): string {
@@ -11,11 +12,26 @@ export function DownloadDrawer() {
   const { downloadDrawerOpen, setDownloadDrawerOpen, downloadTasks, cancelDownload } =
     useAppStore();
 
-  if (!downloadDrawerOpen) return null;
+  useEffect(() => {
+    if (!downloadDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDownloadDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [downloadDrawerOpen, setDownloadDrawerOpen]);
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/40 backdrop-blur-xs">
-      <div className="glass-panel flex h-full w-full max-w-md flex-col border-y-0 border-r-0 p-5 shadow-2xl">
+    <div
+      hidden={!downloadDrawerOpen}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setDownloadDrawerOpen(false);
+      }}
+      className="drawer-backdrop fixed inset-0 z-40 bg-black/40 backdrop-blur-xs"
+    >
+      <div className="glass-panel drawer-panel flex h-full w-full max-w-md flex-col border-y-0 border-r-0 p-5 shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
           <div className="flex items-center gap-2 text-sm font-bold">
             <Download className="h-4 w-4 text-[var(--accent)]" />
@@ -84,7 +100,9 @@ export function DownloadDrawer() {
 
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                     <div
-                      className="h-full rounded-full transition-all duration-200"
+                      className={`relative h-full overflow-hidden rounded-full transition-[width] duration-300 ease-out ${
+                        t.status === 'running' ? 'progress-bar-running' : ''
+                      }`}
                       style={{
                         width: `${pct}%`,
                         background:
