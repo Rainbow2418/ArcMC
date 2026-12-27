@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod commands;
 pub mod config;
+pub mod content;
 pub mod crash;
 pub mod download;
 pub mod error;
