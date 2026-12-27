@@ -1,3 +1,4 @@
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { applyThemeToDocument } from '../styles/themeEngine';
@@ -11,10 +12,20 @@ import type {
   LoaderSelection,
   LocalVersionSummary,
   ModpackImportResult,
+  MultiplayerStatus,
   NavTab,
   RunningInstanceInfo,
   ThemeConfig,
 } from '../types/launcher';
+
+const ACTIVE_MP_PHASES = new Set([
+  'host_scanning',
+  'host_starting',
+  'host_ok',
+  'guest_connecting',
+  'guest_starting',
+  'guest_ok',
+]);
 
 export interface ToastItem {
   id: string;
@@ -55,6 +66,7 @@ const FALLBACK_CONFIG: AppConfig = {
     preferDedicatedGpu: false,
     customEnv: {},
   },
+  multiplayerCustomNodes: [],
   instanceOverrides: {},
 };
 
@@ -98,8 +110,15 @@ interface AppStoreValue {
     loader: LoaderSelection;
   }) => Promise<void>;
   cancelDownload: (taskId: string) => Promise<void>;
-  launchVersion: (versionId: string) => Promise<void>;
+  launchVersion: (versionId: string, overrideServerAddress?: string | null) => Promise<void>;
   killRunningGame: (instanceId: string) => Promise<void>;
+  multiplayerStatus: MultiplayerStatus | null;
+  setMultiplayerStatus: (st: MultiplayerStatus | null) => void;
+  refreshMultiplayerStatus: () => Promise<void>;
+  isMultiplayerActive: boolean;
+  closeConfirmOpen: boolean;
+  setCloseConfirmOpen: (open: boolean) => void;
+  confirmForceCloseApp: () => Promise<void>;
 }
 
 const AppStoreContext = createContext<AppStoreValue | null>(null);
@@ -123,8 +142,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [gameLogs, setGameLogs] = useState<GameLogEvent[]>([]);
   const [lastExit, setLastExit] = useState<GameExitEvent | null>(null);
   const [contentManagerVersionId, setContentManagerVersionId] = useState<string | null>(null);
+  const [multiplayerStatus, setMultiplayerStatus] = useState<MultiplayerStatus | null>(null);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const configRef = useRef<AppConfig>(FALLBACK_CONFIG);
+  const allowCloseRef = useRef(false);
+  const isMultiplayerActive = multiplayerStatus
+    ? ACTIVE_MP_PHASES.has(multiplayerStatus.phase)
+    : false;
+  const mpActiveRef = useRef(false);
+  mpActiveRef.current = isMultiplayerActive;
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -400,17 +427,82 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await api.cancelDownloadTask(taskId);
   }, []);
 
+  const refreshMultiplayerStatus = useCallback(async () => {
+    if (!isTauriRuntime() || typeof api.getMultiplayerStatus !== 'function') return;
+    try {
+      const st = await api.getMultiplayerStatus();
+      setMultiplayerStatus(st);
+    } catch {
+      // Non-fatal background poll error
+    }
+  }, []);
+
+  // Poll multiplayer status while on the multiplayer page or while in an active session/downloading
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const shouldPoll =
+      activeTab === 'multiplayer' ||
+      isMultiplayerActive ||
+      multiplayerStatus?.phase === 'downloading';
+    if (!shouldPoll) return;
+
+    refreshMultiplayerStatus();
+    const timer = setInterval(() => {
+      refreshMultiplayerStatus();
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [activeTab, isMultiplayerActive, multiplayerStatus?.phase, refreshMultiplayerStatus]);
+
+  // Intercept window close when an active multiplayer room is running
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    getCurrentWindow()
+      .onCloseRequested((event) => {
+        if (mpActiveRef.current && !allowCloseRef.current) {
+          event.preventDefault();
+          setCloseConfirmOpen(true);
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const confirmForceCloseApp = useCallback(async () => {
+    allowCloseRef.current = true;
+    setCloseConfirmOpen(false);
+    try {
+      await api.shutdownMultiplayerCore();
+    } catch {
+      // Best-effort cleanup before exit
+    }
+    if (isTauriRuntime()) {
+      await getCurrentWindow().close();
+    }
+  }, []);
+
   const launchVersion = useCallback(
-    async (versionId: string) => {
+    async (versionId: string, overrideServerAddress?: string | null) => {
       setLastExit(null);
       setGameLogs([]);
       try {
-        const res = await api.launchGame(versionId);
+        const res = await api.launchGame(versionId, overrideServerAddress);
         setRunningGames((prev) => [...prev, res.instance]);
         if (res.javaWarning) {
           pushToast('info', `Java 兼容提示：${res.javaWarning}`);
         }
-        pushToast('success', `正在启动 ${versionId} (PID ${res.instance.pid})`);
+        const suffix = overrideServerAddress ? `（直连 ${overrideServerAddress}）` : '';
+        pushToast('success', `正在启动 ${versionId}${suffix} (PID ${res.instance.pid})`);
       } catch (e) {
         pushToast('error', formatError(e));
       }
@@ -559,6 +651,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cancelDownload,
         launchVersion,
         killRunningGame,
+        multiplayerStatus,
+        setMultiplayerStatus,
+        refreshMultiplayerStatus,
+        isMultiplayerActive,
+        closeConfirmOpen,
+        setCloseConfirmOpen,
+        confirmForceCloseApp,
       }}
     >
       {children}

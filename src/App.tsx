@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { wallpaperAssetUrl } from './api/tauri';
 import { ConsoleDrawer } from './components/ConsoleDrawer';
 import { DownloadDrawer } from './components/DownloadDrawer';
@@ -7,6 +8,7 @@ import { AccountsPage } from './pages/AccountsPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
 import { InstancesPage } from './pages/InstancesPage';
+import { MultiplayerPage } from './pages/MultiplayerPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ThemePage } from './pages/ThemePage';
 import { AppProvider, useAppStore } from './store/appStore';
@@ -20,7 +22,22 @@ function LauncherShell() {
     clearWallpaper,
     startInstallVersion,
     toasts,
+    closeConfirmOpen,
+    setCloseConfirmOpen,
+    confirmForceCloseApp,
   } = useAppStore();
+
+  const closeDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dlg = closeDialogRef.current;
+    if (!dlg) return;
+    if (closeConfirmOpen && !dlg.open) {
+      dlg.showModal?.();
+    } else if (!closeConfirmOpen && dlg.open) {
+      dlg.close?.();
+    }
+  }, [closeConfirmOpen]);
 
   const wallpaperUrl = wallpaperAssetUrl(config.theme.backgroundImage);
 
@@ -52,6 +69,7 @@ function LauncherShell() {
           {activeTab === 'home' && <HomePage />}
           {activeTab === 'instances' && <InstancesPage />}
           {activeTab === 'download' && <DownloadPage onInstall={startInstallVersion} />}
+          {activeTab === 'multiplayer' && <MultiplayerPage />}
           {activeTab === 'accounts' && <AccountsPage />}
           {activeTab === 'theme' && (
             <ThemePage
@@ -67,6 +85,41 @@ function LauncherShell() {
 
       <DownloadDrawer />
       <ConsoleDrawer />
+
+      {/* Active Multiplayer Close Confirmation Modal */}
+      <dialog
+        ref={closeDialogRef}
+        onCancel={(e) => {
+          e.preventDefault();
+          setCloseConfirmOpen(false);
+        }}
+        aria-labelledby="mp-close-confirm-title"
+      >
+        <div className="glass-panel rounded-2xl p-6 shadow-2xl">
+          <h2 id="mp-close-confirm-title" className="text-base font-bold">
+            当前正在多人联机中
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+            关闭启动器将会自动断开当前 P2P 联机房间并停止后台 Terracotta 联机服务，房内所有好友的连接将中断。确定要退出吗？
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCloseConfirmOpen(false)}
+              className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium hover:border-[var(--accent)]"
+            >
+              保持联机
+            </button>
+            <button
+              type="button"
+              onClick={confirmForceCloseApp}
+              className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-400"
+            >
+              断开联机并退出
+            </button>
+          </div>
+        </div>
+      </dialog>
 
       {/* Toast Stack */}
       <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex flex-col gap-2">

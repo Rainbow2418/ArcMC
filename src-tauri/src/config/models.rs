@@ -245,6 +245,8 @@ pub struct AppConfig {
     pub theme: ThemeConfig,
     #[serde(default)]
     pub launch: LaunchOptions,
+    #[serde(default)]
+    pub multiplayer_custom_nodes: Vec<String>,
     pub instance_overrides: HashMap<String, InstanceOverride>,
 }
 
@@ -277,6 +279,7 @@ impl Default for AppConfig {
             post_launch: PostLaunchAction::KeepOpen,
             theme: ThemeConfig::default(),
             launch: LaunchOptions::default(),
+            multiplayer_custom_nodes: Vec::new(),
             instance_overrides: HashMap::new(),
         }
     }

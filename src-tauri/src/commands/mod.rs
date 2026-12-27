@@ -4,6 +4,7 @@ pub mod content;
 pub mod java;
 pub mod launch;
 pub mod modpack;
+pub mod multiplayer;
 pub mod theme;
 pub mod versions;
 
@@ -13,6 +14,7 @@ use crate::config::ConfigManager;
 use crate::content::zh_dict::ZhDictManager;
 use crate::error::LauncherError;
 use crate::minecraft::launch::ProcessManager;
+use crate::multiplayer::MultiplayerManager;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,6 +28,7 @@ pub struct AppState {
     pub processes: ProcessManager,
     pub yggdrasil_prefetched: Mutex<HashMap<String, String>>,
     pub zh_dict: Arc<ZhDictManager>,
+    pub multiplayer: Arc<MultiplayerManager>,
 }
 
 impl AppState {
@@ -37,6 +40,7 @@ impl AppState {
         let zh_dict = Arc::new(ZhDictManager::load_initial(
             data_dir.join("cache").join("mod_dict_zh.csv"),
         ));
+        let multiplayer = Arc::new(MultiplayerManager::new(&data_dir));
         let client = reqwest::Client::builder()
             .user_agent("MCLauncher/0.1.0 (Tauri)")
             .connect_timeout(Duration::from_secs(15))
@@ -51,6 +55,7 @@ impl AppState {
             processes: ProcessManager::new(),
             yggdrasil_prefetched: Mutex::new(HashMap::new()),
             zh_dict,
+            multiplayer,
         })
     }
 }

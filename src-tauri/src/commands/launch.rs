@@ -32,6 +32,7 @@ pub async fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
     version_id: String,
+    override_server_address: Option<String>,
 ) -> Result<LaunchResponse, LauncherError> {
     validate_version_id(&version_id)?;
     let (cfg, app_data_dir) = {
@@ -227,7 +228,14 @@ pub async fn launch_game(
         .as_deref()
         .unwrap_or(&cfg.memory.extra_jvm_args);
     let extra_jvm_args = split_jvm_args(raw_extra);
-    let launch_options = merge_launch_options(&cfg.launch, inst_override.launch.as_ref());
+    let mut launch_options = merge_launch_options(&cfg.launch, inst_override.launch.as_ref());
+    if let Some(addr) = override_server_address
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        launch_options.server_address = Some(addr.to_string());
+    }
 
     let required_java_major = resolved.java_major;
     let spec = build_launch_spec(LaunchBuildInput {
@@ -245,7 +253,14 @@ pub async fn launch_game(
         launch_options,
     })?;
 
-    let post_launch = cfg.post_launch;
+    // Keep the launcher window accessible while in an active multiplayer session
+    let post_launch = if state.multiplayer.is_in_session()
+        && cfg.post_launch == PostLaunchAction::HideUntilExit
+    {
+        PostLaunchAction::KeepOpen
+    } else {
+        cfg.post_launch
+    };
     let app_log = app.clone();
     let app_exit = app.clone();
 

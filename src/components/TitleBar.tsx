@@ -10,6 +10,8 @@ export function TitleBar() {
     runningGames,
     setConsoleDrawerOpen,
     lastExit,
+    isMultiplayerActive,
+    setCloseConfirmOpen,
   } = useAppStore();
 
   const activeDownloads = downloadTasks.filter((t) => t.status === 'running').length;
@@ -21,6 +23,10 @@ export function TitleBar() {
     if (isTauriRuntime()) await getCurrentWindow().toggleMaximize();
   };
   const handleClose = async () => {
+    if (isMultiplayerActive) {
+      setCloseConfirmOpen(true);
+      return;
+    }
     if (isTauriRuntime()) await getCurrentWindow().close();
   };
 

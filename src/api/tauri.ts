@@ -24,6 +24,7 @@ import type {
   ModpackExportResult,
   ModpackImportResult,
   ModpackPreview,
+  MultiplayerStatus,
   RemoteContentHit,
   RemoteContentSource,
   RemoteContentVersion,
@@ -109,7 +110,11 @@ export const api = {
   saveInstanceOverride: (versionId: string, overrideCfg: InstanceOverride) =>
     invoke<AppConfig>('save_instance_override', { versionId, overrideCfg }),
 
-  launchGame: (versionId: string) => invoke<LaunchResponse>('launch_game', { versionId }),
+  launchGame: (versionId: string, overrideServerAddress?: string | null) =>
+    invoke<LaunchResponse>('launch_game', {
+      versionId,
+      overrideServerAddress: overrideServerAddress ?? null,
+    }),
   killGameInstance: (instanceId: string) => invoke<void>('kill_game_instance', { instanceId }),
   listRunningGames: () => invoke<RunningInstanceInfo[]>('list_running_games'),
   analyzeLatestCrash: (versionId: string) =>
@@ -177,6 +182,17 @@ export const api = {
     includeEntries: string[];
   }) => invoke<ModpackExportResult>('export_modpack', params),
 
+  getMultiplayerStatus: () => invoke<MultiplayerStatus>('get_multiplayer_status'),
+  downloadMultiplayerCore: () => invoke<MultiplayerStatus>('download_multiplayer_core'),
+  importMultiplayerCore: (archivePath: string) =>
+    invoke<MultiplayerStatus>('import_multiplayer_core', { archivePath }),
+  startMultiplayerHost: () => invoke<MultiplayerStatus>('start_multiplayer_host'),
+  joinMultiplayerRoom: (roomCode: string) =>
+    invoke<MultiplayerStatus>('join_multiplayer_room', { roomCode }),
+  stopMultiplayerSession: () => invoke<MultiplayerStatus>('stop_multiplayer_session'),
+  getMultiplayerLogs: () => invoke<string>('get_multiplayer_logs'),
+  shutdownMultiplayerCore: () => invoke<void>('shutdown_multiplayer_core'),
+
   importThemeWallpaper: (sourcePath: string) =>
     invoke<AppConfig>('import_theme_wallpaper', { sourcePath }),
   clearThemeWallpaper: () => invoke<AppConfig>('clear_theme_wallpaper'),
@@ -210,6 +226,15 @@ export const api = {
       multiple: false,
       title: '选择整合包文件 (.mrpack / CurseForge .zip)',
       filters: [{ name: 'Minecraft 整合包', extensions: ['mrpack', 'zip'] }],
+    });
+    return typeof res === 'string' ? res : null;
+  },
+  pickTerracottaArchive: async (): Promise<string | null> => {
+    if (!isTauriRuntime()) return null;
+    const res = await openDialog({
+      multiple: false,
+      title: '选择 Terracotta 联机内核离线包 (.tar.gz)',
+      filters: [{ name: 'Terracotta 压缩包', extensions: ['gz', 'tgz'] }],
     });
     return typeof res === 'string' ? res : null;
   },

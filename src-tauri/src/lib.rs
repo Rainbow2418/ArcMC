@@ -8,8 +8,10 @@ pub mod error;
 pub mod java;
 pub mod minecraft;
 pub mod modpack;
+pub mod multiplayer;
 
 use crate::commands::AppState;
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -66,7 +68,21 @@ pub fn run() {
             commands::modpack::inspect_modpack,
             commands::modpack::import_modpack,
             commands::modpack::export_modpack,
+            commands::multiplayer::get_multiplayer_status,
+            commands::multiplayer::download_multiplayer_core,
+            commands::multiplayer::import_multiplayer_core,
+            commands::multiplayer::start_multiplayer_host,
+            commands::multiplayer::join_multiplayer_room,
+            commands::multiplayer::stop_multiplayer_session,
+            commands::multiplayer::get_multiplayer_logs,
+            commands::multiplayer::shutdown_multiplayer_core,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running MC Launcher");
+        .build(tauri::generate_context!())
+        .expect("error while building MC Launcher")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                let state = app_handle.state::<AppState>();
+                state.multiplayer.shutdown();
+            }
+        });
 }

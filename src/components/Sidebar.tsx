@@ -3,6 +3,7 @@ import {
   Layers,
   Palette,
   Play,
+  Radio,
   Settings,
   UserCircle2,
 } from 'lucide-react';
@@ -13,13 +14,14 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Play }[] = [
   { id: 'home', label: '启动游戏', icon: Play },
   { id: 'instances', label: '版本管理', icon: Layers },
   { id: 'download', label: '版本下载', icon: DownloadCloud },
+  { id: 'multiplayer', label: '多人联机', icon: Radio },
   { id: 'accounts', label: '账号管理', icon: UserCircle2 },
   { id: 'theme', label: '个性主题', icon: Palette },
   { id: 'settings', label: '全局设置', icon: Settings },
 ];
 
 export function Sidebar() {
-  const { activeTab, setActiveTab, config, runningGames } = useAppStore();
+  const { activeTab, setActiveTab, config, runningGames, isMultiplayerActive } = useAppStore();
   const activeAccount = config.accounts.find((a) => a.id === config.activeAccountId);
 
   const kindLabel = (kind?: string) => {
@@ -49,6 +51,12 @@ export function Sidebar() {
               {id === 'home' && runningGames.length > 0 && (
                 <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
                   运行中
+                </span>
+              )}
+              {id === 'multiplayer' && isMultiplayerActive && (
+                <span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                  联机中
                 </span>
               )}
             </button>

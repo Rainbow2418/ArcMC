@@ -97,6 +97,7 @@ export interface AppConfig {
   postLaunch: PostLaunchAction;
   theme: ThemeConfig;
   launch: LaunchOptions;
+  multiplayerCustomNodes?: string[];
   instanceOverrides: Record<string, InstanceOverride>;
 }
 
@@ -355,4 +356,44 @@ export interface ModpackExportResult {
   overrideCount: number;
 }
 
-export type NavTab = 'home' | 'instances' | 'download' | 'accounts' | 'theme' | 'settings';
+export type MultiplayerPhase =
+  | 'not_installed'
+  | 'downloading'
+  | 'starting'
+  | 'waiting'
+  | 'host_scanning'
+  | 'host_starting'
+  | 'host_ok'
+  | 'guest_connecting'
+  | 'guest_starting'
+  | 'guest_ok'
+  | 'exception';
+
+export interface MultiplayerProfile {
+  name: string;
+  kind: string;
+  vendor?: string | null;
+  machineId?: string | null;
+}
+
+export interface MultiplayerStatus {
+  phase: MultiplayerPhase | string;
+  installed: boolean;
+  version: string;
+  roomCode?: string | null;
+  localUrl?: string | null;
+  difficulty?: string | null;
+  profiles: MultiplayerProfile[];
+  errorMessage?: string | null;
+  downloadProgress?: number | null;
+  publicNodeCount: number;
+}
+
+export type NavTab =
+  | 'home'
+  | 'instances'
+  | 'download'
+  | 'multiplayer'
+  | 'accounts'
+  | 'theme'
+  | 'settings';
