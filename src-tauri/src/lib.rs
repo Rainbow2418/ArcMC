@@ -2,6 +2,7 @@ pub mod auth;
 pub mod config;
 pub mod download;
 pub mod error;
+pub mod java;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
