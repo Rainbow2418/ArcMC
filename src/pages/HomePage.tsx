@@ -117,7 +117,7 @@ export function HomePage() {
               type="button"
               disabled={!selectedVersion}
               onClick={() => selectedVersion && openContentManager(selectedVersion.id)}
-              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
+              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Package className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span className="truncate">Mod 与光影</span>
@@ -126,7 +126,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={() => api.openPathInExplorer(effectiveGameDir)}
-              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)]"
+              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
             >
               <FolderOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span className="truncate">打开游戏目录</span>
@@ -135,7 +135,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={() => setActiveTab('multiplayer')}
-              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)]"
+              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
             >
               <Radio className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span className="flex-1 truncate">多人联机</span>
@@ -147,7 +147,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={() => setActiveTab('download')}
-              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)]"
+              className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold"
             >
               <DownloadCloud className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span className="truncate">版本下载</span>
@@ -164,7 +164,7 @@ export function HomePage() {
             setSettingsTab?.('java');
             setActiveTab('settings');
           }}
-          className="glass-card flex items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent)]"
+          className="glass-card glass-interactive flex items-center gap-3 rounded-2xl p-4 text-left"
         >
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
             <Cpu className="h-4 w-4" />
@@ -183,7 +183,7 @@ export function HomePage() {
             setSettingsTab?.('java');
             setActiveTab('settings');
           }}
-          className="glass-card flex items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent)]"
+          className="glass-card glass-interactive flex items-center gap-3 rounded-2xl p-4 text-left"
         >
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
             <HardDrive className="h-4 w-4" />
@@ -199,7 +199,7 @@ export function HomePage() {
         <button
           type="button"
           onClick={() => setActiveTab('instances')}
-          className="glass-card flex items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent)]"
+          className="glass-card glass-interactive flex items-center gap-3 rounded-2xl p-4 text-left"
         >
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
             <Layers className="h-4 w-4" />

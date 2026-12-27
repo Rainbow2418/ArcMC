@@ -87,7 +87,7 @@ export function Sidebar() {
       <button
         type="button"
         onClick={() => setActiveTab('accounts')}
-        className="glass-elevated flex items-center gap-2.5 rounded-xl p-2.5 text-left transition hover:border-[var(--accent)]"
+        className="glass-elevated glass-interactive flex items-center gap-2.5 rounded-xl p-2.5 text-left"
       >
         <div
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white"
