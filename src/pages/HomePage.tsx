@@ -1,0 +1,167 @@
+import {
+  Cpu,
+  DownloadCloud,
+  HardDrive,
+  Layers,
+  Play,
+  Square,
+  Terminal,
+  UserCircle2,
+} from 'lucide-react';
+import { useAppStore } from '../store/appStore';
+
+export function HomePage() {
+  const {
+    config,
+    updateConfig,
+    localVersions,
+    javas,
+    hostMemory,
+    runningGames,
+    launchVersion,
+    killRunningGame,
+    setActiveTab,
+    setConsoleDrawerOpen,
+  } = useAppStore();
+
+  const activeAccount = config.accounts.find((a) => a.id === config.activeAccountId);
+  const selectedVersionId =
+    config.selectedVersion && localVersions.some((v) => v.id === config.selectedVersion)
+      ? config.selectedVersion
+      : localVersions[0]?.id ?? '';
+  const selectedVersion = localVersions.find((v) => v.id === selectedVersionId);
+
+  const effectiveMaxMem = config.memory.autoAllocate
+    ? hostMemory.recommendedMaxMb
+    : config.memory.maxMb;
+
+  const canLaunch = Boolean(activeAccount && selectedVersionId);
+
+  return (
+    <div className="flex h-full flex-col justify-between gap-6 pb-4">
+      {/* Hero Banner */}
+      <section className="glass-card relative overflow-hidden rounded-3xl p-8">
+        <div
+          className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full opacity-25 blur-3xl"
+          style={{ background: 'var(--accent)' }}
+        />
+        <div className="relative z-10 flex flex-col gap-3">
+          <div className="inline-flex w-fit items-center gap-2 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
+            轻量极速 · Rust + Tauri v2
+          </div>
+          <h1 className="text-3xl font-extrabold tracking-tight">准备好进入方块世界了吗？</h1>
+          <p className="max-w-xl text-sm text-[var(--text-secondary)]">
+            支持正版、离线与第三方外置登录，一键安装原版 / Fabric / Forge / NeoForge，并自动隔离存档与匹配本机 Java。
+          </p>
+
+          <div className="mt-3 flex flex-wrap gap-3 text-xs">
+            <div className="glass-elevated flex items-center gap-2 rounded-xl px-3.5 py-2">
+              <Cpu className="h-4 w-4 text-[var(--accent)]" />
+              <span>
+                本机 Java：{javas.length > 0 ? `已检测到 ${javas.length} 个` : '未检测到'}
+              </span>
+            </div>
+            <div className="glass-elevated flex items-center gap-2 rounded-xl px-3.5 py-2">
+              <HardDrive className="h-4 w-4 text-[var(--accent)]" />
+              <span>
+                分配内存：{config.memory.autoAllocate ? '自动' : '手动'} {effectiveMaxMem} MB
+              </span>
+            </div>
+            <div className="glass-elevated flex items-center gap-2 rounded-xl px-3.5 py-2">
+              <Layers className="h-4 w-4 text-[var(--accent)]" />
+              <span>版本隔离：{config.versionIsolation ? '全局开启' : '共享目录'}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Running Instances Bar */}
+      {runningGames.length > 0 && (
+        <section className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border-emerald-500/40 bg-emerald-500/10 px-5 py-3.5">
+          <div className="flex items-center gap-3 text-sm">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
+            <span className="font-semibold">
+              正在运行：{runningGames.map((r) => `${r.versionId} (PID ${r.pid})`).join('、')}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConsoleDrawerOpen(true)}
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-white/10"
+            >
+              <Terminal className="h-3.5 w-3.5" />
+              查看实时日志
+            </button>
+            <button
+              type="button"
+              onClick={() => killRunningGame(runningGames[0].instanceId)}
+              className="flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/30"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              结束进程
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Launch Dock */}
+      <section className="glass-card flex flex-col gap-4 rounded-3xl p-6 md:flex-row md:items-center md:justify-between">
+        <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Active Account */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('accounts')}
+            className="glass-elevated flex items-center gap-3 rounded-2xl p-3.5 text-left transition hover:border-[var(--accent)]"
+          >
+            <UserCircle2 className="h-8 w-8 shrink-0 text-[var(--accent)]" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] text-[var(--text-secondary)]">当前账号</div>
+              <div className="truncate text-sm font-bold">
+                {activeAccount ? activeAccount.username : '未选择账号（点击添加）'}
+              </div>
+            </div>
+          </button>
+
+          {/* Version Picker */}
+          <div className="glass-elevated flex flex-col justify-center rounded-2xl px-3.5 py-2.5">
+            <span className="text-[11px] text-[var(--text-secondary)]">选择启动版本</span>
+            {localVersions.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('download')}
+                className="mt-0.5 flex items-center gap-1 text-left text-sm font-bold text-[var(--accent)] hover:underline"
+              >
+                <DownloadCloud className="h-4 w-4" />
+                暂无版本，点击下载
+              </button>
+            ) : (
+              <select
+                aria-label="选择启动版本"
+                value={selectedVersionId}
+                onChange={(e) => updateConfig({ ...config, selectedVersion: e.target.value })}
+                className="mt-0.5 bg-transparent text-sm font-bold outline-none"
+              >
+                {localVersions.map((v) => (
+                  <option key={v.id} value={v.id} className="bg-[#0f172a] text-white">
+                    {v.id} ({v.loaderKind})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={!canLaunch}
+          onClick={() => selectedVersion && launchVersion(selectedVersion.id)}
+          className="btn-accent flex h-16 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl px-8 text-base font-bold tracking-wide"
+        >
+          <Play className="h-5 w-5 fill-current" />
+          <span>启动 Minecraft</span>
+        </button>
+      </section>
+    </div>
+  );
+}

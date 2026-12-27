@@ -1,0 +1,88 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { DownloadPage } from './DownloadPage';
+import type { LoaderVersionOption, VersionManifest } from '../types/launcher';
+
+const MOCK_MANIFEST: VersionManifest = {
+  latest: { release: '1.21.4', snapshot: '25w02a' },
+  versions: [
+    {
+      id: '1.21.4',
+      type: 'release',
+      url: 'https://example.com/1.21.4.json',
+      releaseTime: '2024-12-03T10:00:00+00:00',
+    },
+    {
+      id: '25w02a',
+      type: 'snapshot',
+      url: 'https://example.com/25w02a.json',
+      releaseTime: '2025-01-08T10:00:00+00:00',
+    },
+  ],
+};
+
+describe('DownloadPage wizard', () => {
+  it('filters releases and submits Fabric install with expected payload', async () => {
+    const fetchManifest = vi.fn().mockResolvedValue(MOCK_MANIFEST);
+    const listLoaders = vi
+      .fn()
+      .mockResolvedValue([{ version: '0.16.10', stable: true }] as LoaderVersionOption[]);
+    const onInstall = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <DownloadPage
+        fetchManifest={fetchManifest}
+        listLoaders={listLoaders}
+        onInstall={onInstall}
+      />,
+    );
+
+    const releaseBtn = await screen.findByText('1.21.4');
+    expect(screen.queryByText('25w02a')).not.toBeInTheDocument();
+
+    fireEvent.click(releaseBtn);
+    const fabricTab = await screen.findByRole('button', { name: 'Fabric' });
+    fireEvent.click(fabricTab);
+
+    await waitFor(() => {
+      expect(listLoaders).toHaveBeenCalledWith('1.21.4', 'fabric');
+    });
+
+    const nameInput = screen.getByLabelText(/版本名称/i) as HTMLInputElement;
+    await waitFor(() => {
+      expect(nameInput.value).toBe('1.21.4-Fabric-0.16.10');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /开始下载安装/i }));
+
+    await waitFor(() => {
+      expect(onInstall).toHaveBeenCalledWith({
+        mcVersion: '1.21.4',
+        customVersionId: '1.21.4-Fabric-0.16.10',
+        loader: { type: 'fabric', loaderVersion: '0.16.10' },
+      });
+    });
+  });
+
+  it('rejects invalid version name before invoking install callback', async () => {
+    const fetchManifest = vi.fn().mockResolvedValue(MOCK_MANIFEST);
+    const listLoaders = vi.fn().mockResolvedValue([]);
+    const onInstall = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <DownloadPage
+        fetchManifest={fetchManifest}
+        listLoaders={listLoaders}
+        onInstall={onInstall}
+      />,
+    );
+
+    fireEvent.click(await screen.findByText('1.21.4'));
+    const nameInput = await screen.findByLabelText(/版本名称/i);
+    fireEvent.change(nameInput, { target: { value: '../bad:name' } });
+    fireEvent.click(screen.getByRole('button', { name: /开始下载安装/i }));
+
+    expect(await screen.findByText(/非法|不能包含/i)).toBeInTheDocument();
+    expect(onInstall).not.toHaveBeenCalled();
+  });
+});
