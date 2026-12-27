@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod commands;
 pub mod config;
+pub mod crash;
 pub mod download;
 pub mod error;
 pub mod java;
@@ -46,6 +47,7 @@ pub fn run() {
             commands::launch::launch_game,
             commands::launch::kill_game_instance,
             commands::launch::list_running_games,
+            commands::launch::analyze_latest_crash,
             commands::theme::import_theme_wallpaper,
             commands::theme::clear_theme_wallpaper,
         ])

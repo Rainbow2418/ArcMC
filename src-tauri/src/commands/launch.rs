@@ -6,11 +6,13 @@ use crate::config::models::{
 };
 use crate::config::probe_host_memory;
 use crate::config::secrets::AccountSecret;
+use crate::crash::{analyze_crash, find_latest_report, CrashAnalysis, CrashInput};
 use crate::error::LauncherError;
 use crate::java::{probe_java_executable, scan_local_javas, select_best_java};
 use crate::minecraft::installer::validate_version_id;
 use crate::minecraft::launch::{
-    build_launch_spec, split_jvm_args, AuthlibInjection, LaunchBuildInput, RunningInstanceInfo,
+    build_launch_spec, resolve_game_dir, split_jvm_args, AuthlibInjection, LaunchBuildInput,
+    RunningInstanceInfo,
 };
 use crate::minecraft::manifest::resolve_version;
 use chrono::Utc;
@@ -227,6 +229,7 @@ pub async fn launch_game(
     let extra_jvm_args = split_jvm_args(raw_extra);
     let launch_options = merge_launch_options(&cfg.launch, inst_override.launch.as_ref());
 
+    let required_java_major = resolved.java_major;
     let spec = build_launch_spec(LaunchBuildInput {
         mc_root,
         version: resolved,
@@ -255,7 +258,7 @@ pub async fn launch_game(
             move |ev| {
                 let _ = app_log.emit("game://log", ev);
             },
-            move |details| {
+            move |mut details| {
                 if post_launch == PostLaunchAction::HideUntilExit {
                     if let Some(win) = app_exit.get_webview_window("main") {
                         let _ = win.show();
@@ -263,7 +266,28 @@ pub async fn launch_game(
                         let _ = win.set_focus();
                     }
                 }
-                let _ = app_exit.emit("game://exit", details.event);
+                if details.event.crashed {
+                    let app_clone = app_exit.clone();
+                    tokio::spawn(async move {
+                        let exit_code = details.event.exit_code;
+                        let analysis = tokio::task::spawn_blocking(move || {
+                            analyze_crash(&CrashInput {
+                                game_dir: details.game_dir,
+                                started_at: Some(details.started_at),
+                                tail_lines: details.tail_lines,
+                                required_java_major,
+                                max_memory_mb,
+                                exit_code,
+                            })
+                        })
+                        .await
+                        .ok();
+                        details.event.crash_report = analysis;
+                        let _ = app_clone.emit("game://exit", details.event);
+                    });
+                } else {
+                    let _ = app_exit.emit("game://exit", details.event);
+                }
             },
         )
         .await?;
@@ -297,4 +321,53 @@ pub fn kill_game_instance(
 #[tauri::command]
 pub fn list_running_games(state: State<'_, AppState>) -> Vec<RunningInstanceInfo> {
     state.processes.list_running()
+}
+
+#[tauri::command]
+pub async fn analyze_latest_crash(
+    state: State<'_, AppState>,
+    version_id: String,
+) -> Result<Option<CrashAnalysis>, LauncherError> {
+    validate_version_id(&version_id)?;
+    let cfg = {
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        guard.get()
+    };
+    let mc_root = PathBuf::from(&cfg.minecraft_dir);
+    let inst_override = cfg
+        .instance_overrides
+        .get(&version_id)
+        .cloned()
+        .unwrap_or_else(InstanceOverride::default);
+    let game_dir = resolve_game_dir(
+        &mc_root,
+        &version_id,
+        cfg.version_isolation,
+        inst_override.isolation,
+    );
+    let required_java_major = resolve_version(&mc_root, &version_id)
+        .map(|v| v.java_major)
+        .unwrap_or(21);
+    let max_memory_mb = inst_override.max_memory_mb.unwrap_or(cfg.memory.max_mb);
+
+    tokio::task::spawn_blocking(move || {
+        let has_report = find_latest_report(&game_dir, None).is_some();
+        let has_latest_log = game_dir.join("logs").join("latest.log").exists();
+        if !has_report && !has_latest_log {
+            return None;
+        }
+        Some(analyze_crash(&CrashInput {
+            game_dir,
+            started_at: None,
+            tail_lines: Vec::new(),
+            required_java_major,
+            max_memory_mb,
+            exit_code: None,
+        }))
+    })
+    .await
+    .map_err(|e| LauncherError::Internal(e.to_string()))
 }

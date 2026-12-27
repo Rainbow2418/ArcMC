@@ -1,4 +1,5 @@
 use crate::config::models::{AccountKind, AccountMeta, IsolationMode, LaunchOptions};
+use crate::crash::CrashAnalysis;
 use crate::error::LauncherError;
 use crate::minecraft::manifest::{
     maven_coord_to_relative_path, ArgEntry, ArgValue, ResolvedVersion,
@@ -80,6 +81,8 @@ pub struct GameExitEvent {
     pub instance_id: String,
     pub exit_code: Option<i32>,
     pub crashed: bool,
+    #[serde(default)]
+    pub crash_report: Option<CrashAnalysis>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -796,6 +799,7 @@ impl ProcessManager {
                     instance_id: watch_id,
                     exit_code,
                     crashed,
+                    crash_report: None,
                 },
                 game_dir,
                 started_at,
