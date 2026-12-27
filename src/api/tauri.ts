@@ -1,21 +1,32 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl as openerOpenUrl } from '@tauri-apps/plugin-opener';
 import type {
   AppConfig,
+  ContentKind,
+  ContentUpdateCandidate,
+  CrashAnalysis,
   DeviceCodePrompt,
   DownloadProgress,
   GameExitEvent,
   GameLogEvent,
   HostMemoryInfo,
+  InstallContentResult,
   InstanceOverride,
   JavaInstallation,
   JavaMatchResult,
   LaunchResponse,
   LoaderSelection,
   LoaderVersionOption,
+  LocalContentItem,
   LocalVersionSummary,
+  ModpackExportResult,
+  ModpackImportResult,
+  ModpackPreview,
+  RemoteContentHit,
+  RemoteContentSource,
+  RemoteContentVersion,
   RunningInstanceInfo,
   VersionManifest,
   YggdrasilAuthResult,
@@ -53,6 +64,8 @@ export const api = {
     invoke<AppConfig>('set_selected_version', { versionId }),
   getHostMemory: () => invoke<HostMemoryInfo>('get_host_memory'),
   openPathInExplorer: (path: string) => invoke<void>('open_path_in_explorer', { path }),
+  setCurseforgeApiKey: (apiKey: string) => invoke<boolean>('set_curseforge_api_key', { apiKey }),
+  hasCurseforgeApiKey: () => invoke<boolean>('has_curseforge_api_key'),
 
   addOfflineAccount: (username: string) => invoke<AppConfig>('add_offline_account', { username }),
   discoverYggdrasil: (url: string) => invoke<YggdrasilDiscovery>('discover_yggdrasil', { url }),
@@ -97,6 +110,67 @@ export const api = {
   launchGame: (versionId: string) => invoke<LaunchResponse>('launch_game', { versionId }),
   killGameInstance: (instanceId: string) => invoke<void>('kill_game_instance', { instanceId }),
   listRunningGames: () => invoke<RunningInstanceInfo[]>('list_running_games'),
+  analyzeLatestCrash: (versionId: string) =>
+    invoke<CrashAnalysis | null>('analyze_latest_crash', { versionId }),
+
+  listLocalContent: (versionId: string, kind: ContentKind) =>
+    invoke<LocalContentItem[]>('list_local_content', { versionId, kind }),
+  toggleLocalContent: (versionId: string, kind: ContentKind, fileName: string, enabled: boolean) =>
+    invoke<LocalContentItem>('toggle_local_content', { versionId, kind, fileName, enabled }),
+  deleteLocalContent: (versionId: string, kind: ContentKind, fileName: string) =>
+    invoke<void>('delete_local_content', { versionId, kind, fileName }),
+  importLocalContentFiles: (versionId: string, kind: ContentKind, sourcePaths: string[]) =>
+    invoke<number>('import_local_content_files', { versionId, kind, sourcePaths }),
+  searchRemoteContent: (params: {
+    source: RemoteContentSource;
+    query: string;
+    kind: ContentKind;
+    mcVersion: string;
+    loader?: string | null;
+    offset?: number;
+    limit?: number;
+  }) => invoke<RemoteContentHit[]>('search_remote_content', params),
+  listRemoteContentVersions: (params: {
+    source: RemoteContentSource;
+    projectId: string;
+    kind: ContentKind;
+    mcVersion: string;
+    loader?: string | null;
+  }) => invoke<RemoteContentVersion[]>('list_remote_content_versions', params),
+  installRemoteContent: (params: {
+    versionId: string;
+    kind: ContentKind;
+    mcVersion: string;
+    loader?: string | null;
+    remoteVersion: RemoteContentVersion;
+  }) => invoke<InstallContentResult>('install_remote_content', params),
+  checkContentUpdates: (params: {
+    versionId: string;
+    kind: ContentKind;
+    mcVersion: string;
+    loader?: string | null;
+  }) => invoke<ContentUpdateCandidate[]>('check_content_updates', params),
+  applyContentUpdate: (params: {
+    versionId: string;
+    kind: ContentKind;
+    candidate: ContentUpdateCandidate;
+  }) => invoke<string>('apply_content_update', params),
+
+  inspectModpack: (archivePath: string) =>
+    invoke<ModpackPreview>('inspect_modpack', { archivePath }),
+  importModpack: (params: {
+    taskId: string;
+    archivePath: string;
+    customVersionId: string;
+  }) => invoke<ModpackImportResult>('import_modpack', params),
+  exportModpack: (params: {
+    versionId: string;
+    outputPath: string;
+    packName: string;
+    packVersion: string;
+    summary: string;
+    includeEntries: string[];
+  }) => invoke<ModpackExportResult>('export_modpack', params),
 
   importThemeWallpaper: (sourcePath: string) =>
     invoke<AppConfig>('import_theme_wallpaper', { sourcePath }),
@@ -124,6 +198,37 @@ export const api = {
       filters: [{ name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }],
     });
     return typeof res === 'string' ? res : null;
+  },
+  pickModpackArchive: async (): Promise<string | null> => {
+    if (!isTauriRuntime()) return null;
+    const res = await openDialog({
+      multiple: false,
+      title: '选择整合包文件 (.mrpack / CurseForge .zip)',
+      filters: [{ name: 'Minecraft 整合包', extensions: ['mrpack', 'zip'] }],
+    });
+    return typeof res === 'string' ? res : null;
+  },
+  pickSaveMrpackPath: async (defaultName: string): Promise<string | null> => {
+    if (!isTauriRuntime()) return null;
+    const res = await saveDialog({
+      title: '导出 Modrinth 整合包 (.mrpack)',
+      defaultPath: `${defaultName}.mrpack`,
+      filters: [{ name: 'Modrinth 整合包', extensions: ['mrpack'] }],
+    });
+    return typeof res === 'string' ? res : null;
+  },
+  pickContentFiles: async (kind: ContentKind): Promise<string[]> => {
+    if (!isTauriRuntime()) return [];
+    const ext = kind === 'mod' ? ['jar'] : ['zip'];
+    const label =
+      kind === 'mod' ? 'Mod 文件 (.jar)' : kind === 'shader' ? '光影包 (.zip)' : '资源包 (.zip)';
+    const res = await openDialog({
+      multiple: true,
+      title: `导入本地${label}`,
+      filters: [{ name: label, extensions: ext }],
+    });
+    if (Array.isArray(res)) return res;
+    return typeof res === 'string' ? [res] : [];
   },
   openExternalUrl: async (url: string): Promise<void> => {
     if (isTauriRuntime()) {

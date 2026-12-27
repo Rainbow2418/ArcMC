@@ -41,12 +41,33 @@ export interface MemorySettings {
 
 export type IsolationMode = 'inherit' | 'isolated' | 'shared';
 
+export interface LaunchOptions {
+  windowWidth?: number | null;
+  windowHeight?: number | null;
+  fullscreen: boolean;
+  serverAddress?: string | null;
+  customWindowTitle?: string | null;
+  preferDedicatedGpu: boolean;
+  customEnv: Record<string, string>;
+}
+
+export interface LaunchOptionsOverride {
+  windowWidth?: number | null;
+  windowHeight?: number | null;
+  fullscreen?: boolean | null;
+  serverAddress?: string | null;
+  customWindowTitle?: string | null;
+  preferDedicatedGpu?: boolean | null;
+  customEnv: Record<string, string>;
+}
+
 export interface InstanceOverride {
   isolation: IsolationMode;
   javaPath?: string | null;
   minMemoryMb?: number | null;
   maxMemoryMb?: number | null;
   extraJvmArgs?: string | null;
+  launch?: LaunchOptionsOverride | null;
 }
 
 export type PostLaunchAction = 'keepOpen' | 'minimize' | 'hideUntilExit';
@@ -75,6 +96,7 @@ export interface AppConfig {
   microsoft: MicrosoftSettings;
   postLaunch: PostLaunchAction;
   theme: ThemeConfig;
+  launch: LaunchOptions;
   instanceOverrides: Record<string, InstanceOverride>;
 }
 
@@ -202,10 +224,124 @@ export interface GameLogEvent {
   timestamp: string;
 }
 
+export interface CrashAnalysis {
+  category: string;
+  title: string;
+  summary: string;
+  suggestions: string[];
+  evidence: string[];
+  reportPath?: string | null;
+  quickAction?: 'open_settings_java' | 'open_settings_memory' | 'open_mods' | string | null;
+}
+
 export interface GameExitEvent {
   instanceId: string;
   exitCode?: number | null;
   crashed: boolean;
+  crashReport?: CrashAnalysis | null;
+}
+
+export type ContentKind = 'mod' | 'shader' | 'resourcePack';
+
+export interface LocalContentItem {
+  fileName: string;
+  displayName: string;
+  version?: string | null;
+  modId?: string | null;
+  description?: string | null;
+  enabled: boolean;
+  sizeBytes: number;
+  sha1: string;
+  sha512: string;
+  modifiedAt: number;
+}
+
+export type RemoteContentSource = 'modrinth' | 'curseforge';
+
+export interface RemoteContentHit {
+  source: RemoteContentSource;
+  projectId: string;
+  slug: string;
+  title: string;
+  description: string;
+  iconUrl?: string | null;
+  author: string;
+  downloads: number;
+  categories: string[];
+}
+
+export interface RemoteContentVersion {
+  source: RemoteContentSource;
+  projectId: string;
+  versionId: string;
+  versionNumber: string;
+  name: string;
+  fileName: string;
+  downloadUrl?: string | null;
+  manualUrl?: string | null;
+  sha512?: string | null;
+  sha1?: string | null;
+  fileSize?: number | null;
+  requiredDepProjectIds: string[];
+}
+
+export interface ContentUpdateCandidate {
+  localFileName: string;
+  projectId: string;
+  latestVersionId: string;
+  latestVersionNumber: string;
+  latestFileName: string;
+  downloadUrl: string;
+  sha512?: string | null;
+  sha1?: string | null;
+  fileSize?: number | null;
+}
+
+export interface InstallContentResult {
+  installedFileName: string;
+  installedDependencies: string[];
+  replacedFiles: string[];
+}
+
+export type ModpackFormat = 'mrpack' | 'curseforgeZip';
+
+export interface ModpackPreview {
+  format: ModpackFormat;
+  name: string;
+  suggestedVersionId: string;
+  version: string;
+  summary: string;
+  mcVersion: string;
+  loader: LoaderSelection;
+  fileCount: number;
+  requiresCurseforgeKey: boolean;
+}
+
+export interface FailedDownloadItem {
+  displayName: string;
+  url: string;
+  reason: string;
+}
+
+export interface ManualModpackFile {
+  projectId: number;
+  fileId: number;
+  fileName?: string | null;
+  url: string;
+  reason: string;
+}
+
+export interface ModpackImportResult {
+  versionId: string;
+  installedFiles: number;
+  failedFiles: FailedDownloadItem[];
+  manualFiles: ManualModpackFile[];
+}
+
+export interface ModpackExportResult {
+  outputPath: string;
+  indexedCount: number;
+  overrideCount: number;
 }
 
 export type NavTab = 'home' | 'instances' | 'download' | 'accounts' | 'theme' | 'settings';

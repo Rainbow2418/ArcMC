@@ -1,11 +1,26 @@
-import { AlertTriangle, Copy, Square, Terminal, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Copy,
+  FileSearch,
+  FolderOpen,
+  Square,
+  Stethoscope,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
 
 export function ConsoleDrawer() {
   const {
+    config,
     consoleDrawerOpen,
     setConsoleDrawerOpen,
+    setActiveTab,
+    openContentManager,
+    analyzeLatestCrash,
     gameLogs,
     runningGames,
     lastExit,
@@ -26,7 +41,7 @@ export function ConsoleDrawer() {
 
   useEffect(() => {
     if (autoScroll && consoleDrawerOpen) {
-      endRef.current?.scrollIntoView({ behavior: 'auto' });
+      endRef.current?.scrollIntoView?.({ behavior: 'auto' });
     }
   }, [visibleLogs.length, autoScroll, consoleDrawerOpen]);
 
@@ -49,6 +64,29 @@ export function ConsoleDrawer() {
     pushToast('info', '已复制全部日志到剪贴板');
   };
 
+  const handleQuickAction = (action: string) => {
+    if (action === 'open_settings_java' || action === 'open_settings_memory') {
+      setActiveTab('settings');
+      setConsoleDrawerOpen(false);
+    } else if (action === 'open_mods') {
+      if (config.selectedVersion) {
+        openContentManager(config.selectedVersion);
+      } else {
+        setActiveTab('instances');
+      }
+      setConsoleDrawerOpen(false);
+    }
+  };
+
+  const quickActionLabel = (action?: string | null) => {
+    if (action === 'open_settings_java') return '前往切换 Java';
+    if (action === 'open_settings_memory') return '前往调整内存';
+    if (action === 'open_mods') return '管理该版本 Mod';
+    return null;
+  };
+
+  const crashReport = lastExit?.crashReport;
+
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/45 backdrop-blur-xs">
       <div className="glass-panel flex h-full w-full max-w-2xl flex-col border-y-0 border-r-0 p-5 shadow-2xl">
@@ -58,6 +96,16 @@ export function ConsoleDrawer() {
             <span>实时游戏日志控制台</span>
           </div>
           <div className="flex items-center gap-1.5">
+            {config.selectedVersion && (
+              <button
+                type="button"
+                onClick={() => analyzeLatestCrash(config.selectedVersion!)}
+                className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-xs hover:border-[var(--accent)]"
+              >
+                <FileSearch className="h-3 w-3" />
+                分析最近崩溃
+              </button>
+            )}
             {runningGames.length > 0 && (
               <button
                 type="button"
@@ -95,12 +143,64 @@ export function ConsoleDrawer() {
           </div>
         </div>
 
-        {lastExit?.crashed && (
+        {lastExit?.crashed && !crashReport && (
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
             <span>
               检测到游戏崩溃退出（退出码 {lastExit.exitCode ?? '未知'}），请检查下方红色错误堆栈或检查 Java 版本与 Mod 兼容性。
             </span>
+          </div>
+        )}
+
+        {crashReport && (
+          <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/12 p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-rose-300">
+                <Stethoscope className="h-4 w-4 shrink-0" />
+                <span>智能崩溃诊断：{crashReport.title}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {crashReport.quickAction && quickActionLabel(crashReport.quickAction) && (
+                  <button
+                    type="button"
+                    onClick={() => handleQuickAction(crashReport.quickAction!)}
+                    className="btn-accent rounded-lg px-2.5 py-1 text-[11px] font-semibold"
+                  >
+                    {quickActionLabel(crashReport.quickAction)}
+                  </button>
+                )}
+                {crashReport.reportPath && (
+                  <button
+                    type="button"
+                    onClick={() => api.openPathInExplorer(crashReport.reportPath!)}
+                    className="flex items-center gap-1 rounded-lg border border-rose-400/40 px-2.5 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    打开崩溃报告
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p className="leading-relaxed text-[var(--text-primary)]">{crashReport.summary}</p>
+
+            {crashReport.suggestions.length > 0 && (
+              <ul className="list-disc space-y-1 pl-4 text-[11px] text-[var(--text-secondary)]">
+                {crashReport.suggestions.map((s, i) => (
+                  <li key={i}>{s}</li>
+                ))}
+              </ul>
+            )}
+
+            {crashReport.evidence.length > 0 && (
+              <div className="selectable max-h-24 overflow-y-auto rounded-lg bg-black/40 p-2 font-mono text-[10px] text-rose-300">
+                {crashReport.evidence.map((line, i) => (
+                  <div key={i} className="truncate">
+                    {line}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

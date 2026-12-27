@@ -3,12 +3,34 @@ import {
   ExternalLink,
   FolderOpen,
   HardDrive,
+  KeyRound,
+  Monitor,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import { api, formatError } from '../api/tauri';
+import { useEffect, useState } from 'react';
+import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
 import type { DownloadSource, MicrosoftOAuthMode, PostLaunchAction } from '../types/launcher';
+
+function formatEnvLines(env: Record<string, string>): string {
+  return Object.entries(env)
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+}
+
+function parseEnvLines(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || !line.includes('=')) continue;
+    const idx = line.indexOf('=');
+    const key = line.slice(0, idx).trim();
+    const val = line.slice(idx + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
 
 export function SettingsPage() {
   const {
@@ -21,6 +43,57 @@ export function SettingsPage() {
     refreshLocalVersions,
     pushToast,
   } = useAppStore();
+
+  const [hasCfKey, setHasCfKey] = useState(false);
+  const [cfKeyInput, setCfKeyInput] = useState('');
+  const [envText, setEnvText] = useState(() => formatEnvLines(config.launch?.customEnv ?? {}));
+
+  useEffect(() => {
+    setEnvText(formatEnvLines(config.launch?.customEnv ?? {}));
+  }, [config.launch?.customEnv]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    api
+      .hasCurseforgeApiKey()
+      .then(setHasCfKey)
+      .catch(() => {});
+  }, []);
+
+  const handleSaveCfKey = async () => {
+    try {
+      const configured = await api.setCurseforgeApiKey(cfKeyInput);
+      setHasCfKey(configured);
+      setCfKeyInput('');
+      pushToast(
+        configured ? 'success' : 'info',
+        configured ? '已加密保存 CurseForge API Key' : '已清除 CurseForge API Key',
+      );
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  };
+
+  const handleClearCfKey = async () => {
+    try {
+      await api.setCurseforgeApiKey('');
+      setHasCfKey(false);
+      setCfKeyInput('');
+      pushToast('info', '已清除 CurseForge API Key');
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  };
+
+  const launchOpts = config.launch ?? {
+    windowWidth: null,
+    windowHeight: null,
+    fullscreen: false,
+    serverAddress: null,
+    customWindowTitle: null,
+    preferDedicatedGpu: false,
+    customEnv: {},
+  };
 
   const handleBrowseMcDir = async () => {
     const picked = await api.pickDirectory('选择 .minecraft 游戏根目录');
@@ -466,6 +539,203 @@ export function SettingsPage() {
             />
           </label>
         )}
+      </section>
+
+      {/* Window & Quick Launch Options */}
+      <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+          <Monitor className="h-4 w-4" />
+          窗口参数与游戏快捷启动（全局默认）
+        </h2>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <label className="flex flex-col gap-1.5 text-xs">
+            <span className="font-medium">初始窗口宽度（留空默认）</span>
+            <input
+              type="number"
+              min={320}
+              placeholder="如 1280"
+              value={launchOpts.windowWidth ?? ''}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  launch: {
+                    ...launchOpts,
+                    windowWidth: e.target.value ? Number(e.target.value) : null,
+                  },
+                })
+              }
+              className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2 outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs">
+            <span className="font-medium">初始窗口高度（留空默认）</span>
+            <input
+              type="number"
+              min={200}
+              placeholder="如 720"
+              value={launchOpts.windowHeight ?? ''}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  launch: {
+                    ...launchOpts,
+                    windowHeight: e.target.value ? Number(e.target.value) : null,
+                  },
+                })
+              }
+              className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2 outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs">
+            <span className="font-medium">自定义游戏窗口标题（可选）</span>
+            <input
+              type="text"
+              placeholder="如 My Minecraft"
+              value={launchOpts.customWindowTitle ?? ''}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  launch: {
+                    ...launchOpts,
+                    customWindowTitle: e.target.value || null,
+                  },
+                })
+              }
+              className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2 outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <label className="flex flex-col gap-1.5 text-xs">
+          <span className="font-medium">启动后自动直连服务器（可选，支持 1.20+ QuickPlay 与旧版）</span>
+          <input
+            type="text"
+            placeholder="例如：play.example.com 或 play.example.com:25565"
+            value={launchOpts.serverAddress ?? ''}
+            onChange={(e) =>
+              updateConfig({
+                ...config,
+                launch: {
+                  ...launchOpts,
+                  serverAddress: e.target.value || null,
+                },
+              })
+            }
+            className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+          />
+        </label>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3">
+            <div>
+              <div className="text-xs font-medium">全屏启动（--fullscreen）</div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                开启后将忽略自定义窗口宽高
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={launchOpts.fullscreen}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  launch: { ...launchOpts, fullscreen: e.target.checked },
+                })
+              }
+              className="h-4 w-4 cursor-pointer"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3">
+            <div>
+              <div className="text-xs font-medium">优先使用独立显卡（双显卡笔记本）</div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                注入独显渲染提示环境变量
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={launchOpts.preferDedicatedGpu}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  launch: { ...launchOpts, preferDedicatedGpu: e.target.checked },
+                })
+              }
+              className="h-4 w-4 cursor-pointer"
+            />
+          </label>
+        </div>
+
+        <label className="flex flex-col gap-1.5 text-xs">
+          <span className="font-medium text-[var(--text-secondary)]">
+            自定义进程环境变量（每行 KEY=VALUE，可选）
+          </span>
+          <textarea
+            rows={2}
+            placeholder="例如：MESA_GL_VERSION_OVERRIDE=4.6"
+            value={envText}
+            onChange={(e) => {
+              setEnvText(e.target.value);
+              updateConfig({
+                ...config,
+                launch: { ...launchOpts, customEnv: parseEnvLines(e.target.value) },
+              });
+            }}
+            className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+          />
+        </label>
+      </section>
+
+      {/* CurseForge Optional API Key */}
+      <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            <KeyRound className="h-4 w-4" />
+            CurseForge API Key（可选，Windows DPAPI 加密存储）
+          </h2>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              hasCfKey
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-white/10 text-[var(--text-secondary)]'
+            }`}
+          >
+            {hasCfKey ? '已安全配置' : '未配置（Modrinth 仍可免 Key 使用）'}
+          </span>
+        </div>
+
+        <p className="text-xs text-[var(--text-secondary)]">
+          仅在你需要直接在线搜索 CurseForge 资源或自动拉取 CurseForge .zip 整合包 Mod 时需要填写，保存后不会以明文显示。
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="password"
+            placeholder={hasCfKey ? '输入新 Key 以覆盖保存...' : '粘贴 CurseForge API Key...'}
+            value={cfKeyInput}
+            onChange={(e) => setCfKeyInput(e.target.value)}
+            className="selectable flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+          />
+          <button
+            type="button"
+            onClick={handleSaveCfKey}
+            disabled={!cfKeyInput.trim()}
+            className="btn-accent rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50"
+          >
+            加密保存
+          </button>
+          {hasCfKey && (
+            <button
+              type="button"
+              onClick={handleClearCfKey}
+              className="rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/15"
+            >
+              清除 Key
+            </button>
+          )}
+        </div>
       </section>
     </div>
   );

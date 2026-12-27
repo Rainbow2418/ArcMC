@@ -10,6 +10,7 @@ import type {
   JavaInstallation,
   LoaderSelection,
   LocalVersionSummary,
+  ModpackImportResult,
   NavTab,
   RunningInstanceInfo,
   ThemeConfig,
@@ -45,6 +46,15 @@ const FALLBACK_CONFIG: AppConfig = {
     backgroundDim: 0.55,
     surfaceAlpha: 0.78,
   },
+  launch: {
+    windowWidth: null,
+    windowHeight: null,
+    fullscreen: false,
+    serverAddress: null,
+    customWindowTitle: null,
+    preferDedicatedGpu: false,
+    customEnv: {},
+  },
   instanceOverrides: {},
 };
 
@@ -66,6 +76,13 @@ interface AppStoreValue {
   gameLogs: GameLogEvent[];
   lastExit: GameExitEvent | null;
   clearGameLogs: () => void;
+  contentManagerVersionId: string | null;
+  openContentManager: (versionId: string | null) => void;
+  analyzeLatestCrash: (versionId: string) => Promise<void>;
+  startImportModpack: (params: {
+    archivePath: string;
+    customVersionId: string;
+  }) => Promise<ModpackImportResult | null>;
   toasts: ToastItem[];
   pushToast: (kind: ToastItem['kind'], message: string) => void;
   updateConfig: (next: AppConfig) => Promise<void>;
@@ -105,6 +122,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [runningGames, setRunningGames] = useState<RunningInstanceInfo[]>([]);
   const [gameLogs, setGameLogs] = useState<GameLogEvent[]>([]);
   const [lastExit, setLastExit] = useState<GameExitEvent | null>(null);
+  const [contentManagerVersionId, setContentManagerVersionId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const configRef = useRef<AppConfig>(FALLBACK_CONFIG);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -163,6 +181,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    let disposed = false;
     let unsubProgress: (() => void) | undefined;
     let unsubLog: (() => void) | undefined;
     let unsubExit: (() => void) | undefined;
@@ -175,19 +194,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           api.listLocalVersions(),
           api.listRunningGames(),
         ]);
+        if (disposed) return;
         setConfig(cfg);
         setHostMemory(mem);
         setLocalVersions(versions);
         setRunningGames(running);
       } catch (e) {
-        pushToast('error', `初始化加载失败: ${formatError(e)}`);
+        if (!disposed) {
+          pushToast('error', `初始化加载失败: ${formatError(e)}`);
+        }
       } finally {
-        setLoading(false);
+        if (!disposed) {
+          setLoading(false);
+        }
       }
 
+      if (disposed) return;
       refreshJavas();
 
-      unsubProgress = await api.onDownloadProgress((p) => {
+      const u1 = await api.onDownloadProgress((p) => {
         setDownloadTasks((prev) =>
           prev.map((t) =>
             t.taskId === p.taskId
@@ -204,27 +229,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ),
         );
       });
+      if (disposed) {
+        u1();
+        return;
+      }
+      unsubProgress = u1;
 
-      unsubLog = await api.onGameLog((ev) => {
+      const u2 = await api.onGameLog((ev) => {
         setGameLogs((prev) => {
           const next = prev.length >= 1500 ? prev.slice(prev.length - 1200) : prev;
           return [...next, ev];
         });
       });
+      if (disposed) {
+        u2();
+        return;
+      }
+      unsubLog = u2;
 
-      unsubExit = await api.onGameExit((ev) => {
+      const u3 = await api.onGameExit((ev) => {
         setRunningGames((prev) => prev.filter((r) => r.instanceId !== ev.instanceId));
         setLastExit(ev);
         if (ev.crashed) {
-          pushToast('error', `游戏异常退出 (退出码 ${ev.exitCode ?? '未知'})，请查看实时日志`);
+          pushToast(
+            'error',
+            ev.crashReport
+              ? `游戏崩溃：${ev.crashReport.title}`
+              : `游戏异常退出 (退出码 ${ev.exitCode ?? '未知'})，请查看实时日志`,
+          );
           setConsoleDrawerOpen(true);
         } else {
           pushToast('info', '游戏已正常退出');
         }
       });
+      if (disposed) {
+        u3();
+        return;
+      }
+      unsubExit = u3;
     })();
 
     return () => {
+      disposed = true;
       unsubProgress?.();
       unsubLog?.();
       unsubExit?.();
@@ -390,6 +436,92 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLastExit(null);
   }, []);
 
+  const openContentManager = useCallback((versionId: string | null) => {
+    setContentManagerVersionId(versionId);
+    if (versionId) {
+      setActiveTab('instances');
+    }
+  }, []);
+
+  const analyzeLatestCrash = useCallback(
+    async (versionId: string) => {
+      try {
+        const analysis = await api.analyzeLatestCrash(versionId);
+        if (!analysis) {
+          pushToast('info', `版本 ${versionId} 暂无可分析的崩溃报告或日志`);
+          return;
+        }
+        setLastExit({
+          instanceId: 'manual-check',
+          exitCode: null,
+          crashed: true,
+          crashReport: analysis,
+        });
+        pushToast('info', `已完成崩溃分析：${analysis.title}`);
+      } catch (e) {
+        pushToast('error', formatError(e));
+      }
+    },
+    [pushToast],
+  );
+
+  const startImportModpack = useCallback(
+    async (params: {
+      archivePath: string;
+      customVersionId: string;
+    }): Promise<ModpackImportResult | null> => {
+      const taskId = `mp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setDownloadTasks((prev) => [
+        {
+          taskId,
+          label: `整合包: ${params.customVersionId}`,
+          stage: '准备导入整合包...',
+          completedFiles: 0,
+          totalFiles: 0,
+          downloadedBytes: 0,
+          totalBytes: 0,
+          speedBytesPerSec: 0,
+          status: 'running',
+        },
+        ...prev,
+      ]);
+      setDownloadDrawerOpen(true);
+      try {
+        const res = await api.importModpack({ taskId, ...params });
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId ? { ...t, status: 'done', stage: '整合包导入完成' } : t,
+          ),
+        );
+        pushToast('success', `整合包 ${res.versionId} 导入完成（共 ${res.installedFiles} 个文件）`);
+        await refreshLocalVersions();
+        if (isTauriRuntime()) {
+          const updatedCfg = await api.setSelectedVersion(res.versionId);
+          replaceConfigLocal(updatedCfg);
+        }
+        return res;
+      } catch (e) {
+        const msg = formatError(e);
+        const cancelled = msg.includes('取消');
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId
+              ? {
+                  ...t,
+                  status: cancelled ? 'cancelled' : 'error',
+                  stage: cancelled ? '已取消并回滚' : '导入失败',
+                  errorMessage: msg,
+                }
+              : t,
+          ),
+        );
+        pushToast(cancelled ? 'info' : 'error', msg);
+        return null;
+      }
+    },
+    [pushToast, refreshLocalVersions, replaceConfigLocal],
+  );
+
   return (
     <AppStoreContext.Provider
       value={{
@@ -410,6 +542,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         gameLogs,
         lastExit,
         clearGameLogs,
+        contentManagerVersionId,
+        openContentManager,
+        analyzeLatestCrash,
+        startImportModpack,
         toasts,
         pushToast,
         updateConfig,
