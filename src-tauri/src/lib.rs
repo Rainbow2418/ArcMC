@@ -1,15 +1,51 @@
 pub mod auth;
+pub mod commands;
 pub mod config;
 pub mod download;
 pub mod error;
 pub mod java;
 pub mod minecraft;
 
+use crate::commands::AppState;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let state = AppState::initialize().expect("failed to initialize MC Launcher state");
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            commands::config::get_config,
+            commands::config::save_config,
+            commands::config::get_host_memory,
+            commands::config::open_path_in_explorer,
+            commands::auth::add_offline_account,
+            commands::auth::discover_yggdrasil,
+            commands::auth::authenticate_yggdrasil,
+            commands::auth::save_yggdrasil_account,
+            commands::auth::start_microsoft_device_code,
+            commands::auth::complete_microsoft_device_code,
+            commands::auth::login_microsoft_auth_code,
+            commands::auth::set_active_account,
+            commands::auth::delete_account,
+            commands::java::scan_javas,
+            commands::java::probe_java_path,
+            commands::java::match_java_for_version,
+            commands::versions::list_local_versions,
+            commands::versions::fetch_remote_versions,
+            commands::versions::list_loader_versions,
+            commands::versions::install_game_version,
+            commands::versions::cancel_download_task,
+            commands::versions::delete_local_version,
+            commands::versions::save_instance_override,
+            commands::launch::launch_game,
+            commands::launch::kill_game_instance,
+            commands::launch::list_running_games,
+            commands::theme::import_theme_wallpaper,
+            commands::theme::clear_theme_wallpaper,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running MC Launcher");
 }

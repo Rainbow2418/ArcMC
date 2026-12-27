@@ -1,0 +1,211 @@
+use crate::commands::AppState;
+use crate::config::models::{AppConfig, InstanceOverride};
+use crate::download::DownloadPool;
+use crate::error::LauncherError;
+use crate::java::{scan_local_javas, select_best_java};
+use crate::minecraft::installer::fabric::list_fabric_versions;
+use crate::minecraft::installer::forge::{list_forge_versions, list_neoforge_versions};
+use crate::minecraft::installer::{
+    install_version, validate_version_id, InstallContext, LoaderSelection, LoaderVersionOption,
+};
+use crate::minecraft::manifest::{
+    fetch_version_manifest, scan_local_versions, LocalVersionSummary, VersionManifest,
+};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, State};
+use tokio_util::sync::CancellationToken;
+
+#[tauri::command]
+pub fn list_local_versions(
+    state: State<'_, AppState>,
+) -> Result<Vec<LocalVersionSummary>, LauncherError> {
+    let mc_root = {
+        let cfg = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        PathBuf::from(cfg.get().minecraft_dir)
+    };
+    scan_local_versions(&mc_root)
+}
+
+#[tauri::command]
+pub async fn fetch_remote_versions(
+    state: State<'_, AppState>,
+) -> Result<VersionManifest, LauncherError> {
+    let source = {
+        let cfg = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        cfg.get().download.source
+    };
+    fetch_version_manifest(&state.client, source).await
+}
+
+#[tauri::command]
+pub async fn list_loader_versions(
+    state: State<'_, AppState>,
+    mc_version: String,
+    loader: String,
+) -> Result<Vec<LoaderVersionOption>, LauncherError> {
+    let source = {
+        let cfg = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        cfg.get().download.source
+    };
+    match loader.to_ascii_lowercase().as_str() {
+        "fabric" => list_fabric_versions(&state.client, &mc_version, source).await,
+        "forge" => list_forge_versions(&state.client, &mc_version, source).await,
+        "neoforge" => list_neoforge_versions(&state.client, &mc_version, source).await,
+        other => Err(LauncherError::InvalidInput(format!(
+            "不支持的加载器类型: {other}"
+        ))),
+    }
+}
+
+#[tauri::command]
+pub async fn install_game_version(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    mc_version: String,
+    custom_version_id: String,
+    loader: LoaderSelection,
+) -> Result<String, LauncherError> {
+    validate_version_id(&custom_version_id)?;
+
+    let cfg = {
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        guard.get()
+    };
+
+    // Determine Java executable if needed for Forge/NeoForge processors
+    let java_path = if matches!(
+        loader,
+        LoaderSelection::Forge { .. } | LoaderSelection::NeoForge { .. }
+    ) {
+        if !cfg.java.auto_select {
+            cfg.java.custom_java_path.as_ref().map(PathBuf::from)
+        } else {
+            let mut extra = cfg.java.extra_java_paths.clone();
+            if let Some(custom) = &cfg.java.custom_java_path {
+                extra.push(custom.clone());
+            }
+            let javas = tokio::task::spawn_blocking(move || scan_local_javas(&extra))
+                .await
+                .map_err(|e| LauncherError::Internal(e.to_string()))?;
+            select_best_java(&javas, 21)
+                .selected
+                .or_else(|| javas.into_iter().next())
+                .map(|j| j.path)
+        }
+    } else {
+        None
+    };
+
+    let cancel = CancellationToken::new();
+    {
+        let mut map = state
+            .downloads
+            .lock()
+            .map_err(|_| LauncherError::Internal("下载队列锁异常".into()))?;
+        map.insert(task_id.clone(), cancel.clone());
+    }
+
+    let pool = DownloadPool::new(
+        state.client.clone(),
+        cfg.download.concurrency,
+        cfg.download.source,
+        cfg.download.max_retries,
+    );
+
+    let app_clone = app.clone();
+    let on_progress = Arc::new(move |progress| {
+        let _ = app_clone.emit("download://progress", progress);
+    });
+
+    let res = install_version(InstallContext {
+        task_id: task_id.clone(),
+        mc_root: PathBuf::from(cfg.minecraft_dir),
+        mc_version,
+        custom_version_id,
+        loader,
+        java_path,
+        client: state.client.clone(),
+        pool,
+        source: cfg.download.source,
+        cancel,
+        on_progress,
+    })
+    .await;
+
+    if let Ok(mut map) = state.downloads.lock() {
+        map.remove(&task_id);
+    }
+
+    res
+}
+
+#[tauri::command]
+pub fn cancel_download_task(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<(), LauncherError> {
+    let map = state
+        .downloads
+        .lock()
+        .map_err(|_| LauncherError::Internal("下载队列锁异常".into()))?;
+    if let Some(tok) = map.get(&task_id) {
+        tok.cancel();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_local_version(
+    state: State<'_, AppState>,
+    version_id: String,
+) -> Result<(), LauncherError> {
+    validate_version_id(&version_id)?;
+    let mut cfg_mgr = state
+        .config
+        .lock()
+        .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+    let mut cfg = cfg_mgr.get();
+    let ver_dir = PathBuf::from(&cfg.minecraft_dir)
+        .join("versions")
+        .join(&version_id);
+    if ver_dir.exists() {
+        std::fs::remove_dir_all(&ver_dir)?;
+    }
+    cfg.instance_overrides.remove(&version_id);
+    if cfg.selected_version.as_deref() == Some(&version_id) {
+        cfg.selected_version = None;
+    }
+    cfg_mgr.save(cfg)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn save_instance_override(
+    state: State<'_, AppState>,
+    version_id: String,
+    override_cfg: InstanceOverride,
+) -> Result<AppConfig, LauncherError> {
+    validate_version_id(&version_id)?;
+    let mut cfg_mgr = state
+        .config
+        .lock()
+        .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+    let mut cfg = cfg_mgr.get();
+    cfg.instance_overrides.insert(version_id, override_cfg);
+    cfg_mgr.save(cfg.clone())?;
+    Ok(cfg)
+}
