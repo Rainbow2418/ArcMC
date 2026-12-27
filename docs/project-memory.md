@@ -17,7 +17,7 @@
   3. **中文搜 Mod 与社区词库**：内置百余条高频 Mod/光影/材质与 80+ 中文玩法词条 + 后台/手动同步 HMCL 社区 `mod.csv` + Modrinth 精确 slug 批量置顶与双语 `zhTitle` 标注。
   4. **Terracotta（陶瓦）P2P 多人联机**：基于 Terracotta v0.4.2（EasyTier + Scaffolding 协议，与 HMCL / PCL CE / FCL 房间码互通，无需管理员权限或 TUN 驱动），支持按需下载（Gitee / CNB / GitHub Release + SHA-512 校验）与离线 `.tar.gz` 导入、房主扫码与房间码展示、访客一键直连启动（不污染已保存配置）、自定义节点、实时日志、联机退出二次确认与 `GET /panic?peaceful=true` 优雅停机。
   5. **WebView2 原生安全锁定**：禁用 DevTools（`MC_LAUNCHER_DEVTOOLS=1` 可临时开启）、禁用浏览器快捷键/缩放/状态栏/内置错误页、前端拦截非输入框右键菜单、浏览器热键及拖放导航。
-  6. **自动下载 Java**：缺少对应主版本 Java 时，经 Mojang `java-runtime/all.json`（BMCLAPI 镜像优先）并发下载并 SHA-1 校验至 `%APPDATA%\mc-launcher\runtimes\java-{major}`，支持启动前自动补齐、Forge/NeoForge 安装前补齐以及首页/设置页一键下载。
+  6. **自动下载 Java 与安全扫描**：本机 Java 扫描自动跳过 `Oracle\Java\javapath`、`Windows\System32`/`SysWOW64` 等占位代理目录，校验 `java.dll` 存在且绝不直接执行 `javaw.exe -version` 探测；缺少对应主版本 Java 时，经 Mojang `java-runtime/all.json`（BMCLAPI 镜像优先）并发下载并 SHA-1 校验至 `%APPDATA%\mc-launcher\runtimes\java-{major}`，支持启动前自动补齐、Forge/NeoForge 安装前补齐以及首页/设置页一键下载。
   7. **UI 布局重构与细节打磨**：`Sidebar` 窄边分组导航（`游戏与联机` / `外观与设置` + 实时状态徽章）、`HomePage` 仪表盘与快捷操作、`InstanceContentPanel` 全宽分段视图（`已安装` / `在线市场`）、`SettingsPage` 四标签页（`常规与目录` / `Java 与内存` / `窗口与启动` / `网络与密钥`）与深链跳转、双滑块内存范围条（`MemoryRangeSlider`）、Tailwind v4 `@layer components` 悬停高亮修复。
   8. **桌面端动效与微交互系统**：基于合成器友好的 `opacity` / `transform` / `translate` 与 `@starting-style` + `transition-behavior: allow-discrete` 实现页面切换入场、子标签切换、首页交错入场、侧边栏激活指示条、启动按钮光泽扫光、弹窗与右滑抽屉（支持 Esc/点击遮罩关闭）进出场、Toast 弹出以及下载进度条动态扫光，并完整支持 `prefers-reduced-motion`。
   9. **资源管理器风格「查看」详细度切换**：在「版本下载」、本地「已安装内容」与「在线市场」接入 `ViewModeMenu`（紧凑列表 / 平铺 / 详细信息 / 大图标 / 内容详览等），按视图独立持久化至 `localStorage`。

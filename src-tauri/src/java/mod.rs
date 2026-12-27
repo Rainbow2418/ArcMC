@@ -103,6 +103,29 @@ pub fn parse_java_version_output(stderr: &str) -> Option<(String, u32, String, b
     Some((full, major, vendor, is_64bit))
 }
 
+pub(crate) fn is_windows_java_shim_dir(dir: &Path) -> bool {
+    let norm = dir
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    norm.contains(r"oracle\java\javapath")
+        || norm.ends_with(r"\windows\system32")
+        || norm.ends_with(r"\windows\syswow64")
+        || norm == r"windows\system32"
+        || norm == r"windows\syswow64"
+}
+
+pub(crate) fn has_java_runtime_dll(bin_dir: &Path) -> bool {
+    if bin_dir.join("java.dll").is_file() {
+        return true;
+    }
+    bin_dir
+        .parent()
+        .map(|root| root.join("jre").join("bin").join("java.dll").is_file())
+        .unwrap_or(false)
+}
+
 pub fn probe_java_executable(path: &Path) -> Result<JavaInstallation, LauncherError> {
     if !path.exists() {
         return Err(LauncherError::Java(format!(
@@ -110,11 +133,26 @@ pub fn probe_java_executable(path: &Path) -> Result<JavaInstallation, LauncherEr
             path.display()
         )));
     }
+    if let Some(orig_dir) = path.parent() {
+        if is_windows_java_shim_dir(orig_dir) {
+            return Err(LauncherError::Java(format!(
+                "已跳过系统 Java 代理目录: {}",
+                orig_dir.display()
+            )));
+        }
+    }
     let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     // Strip Windows extended-length \\?\ prefix for clean CLI args
     let clean_path = strip_unc_prefix(&canonical);
 
     let bin_dir = clean_path.parent().unwrap_or_else(|| Path::new("."));
+    if is_windows_java_shim_dir(bin_dir) {
+        return Err(LauncherError::Java(format!(
+            "已跳过系统 Java 代理目录: {}",
+            bin_dir.display()
+        )));
+    }
+
     let javaw = bin_dir.join("javaw.exe");
     let java_cli = bin_dir.join("java.exe");
     let launch_exe = if javaw.exists() {
@@ -142,11 +180,32 @@ pub fn probe_java_executable(path: &Path) -> Result<JavaInstallation, LauncherEr
         }
     }
 
+    #[cfg(windows)]
+    if !has_java_runtime_dll(bin_dir) {
+        return Err(LauncherError::Java(format!(
+            "无效或已损坏的 Java 目录（缺少 java.dll）: {}",
+            bin_dir.display()
+        )));
+    }
+
     let probe_bin = if java_cli.exists() {
         &java_cli
     } else {
         &clean_path
     };
+    #[cfg(windows)]
+    if probe_bin
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.eq_ignore_ascii_case("javaw.exe"))
+        .unwrap_or(false)
+    {
+        return Err(LauncherError::Java(format!(
+            "跳过无控制台的 javaw.exe 探测（缺少 release 与 java.exe）: {}",
+            probe_bin.display()
+        )));
+    }
+
     let mut cmd = Command::new(probe_bin);
     cmd.arg("-version");
     #[cfg(windows)]
@@ -272,10 +331,14 @@ pub fn scan_local_javas(extra_paths: &[String]) -> Vec<JavaInstallation> {
 
     if let Ok(path_env) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_env) {
+            if is_windows_java_shim_dir(&dir) {
+                continue;
+            }
             for exe in ["javaw.exe", "java.exe"] {
                 let candidate = dir.join(exe);
                 if candidate.exists() {
                     candidates.push(candidate);
+                    break;
                 }
             }
         }
@@ -320,11 +383,14 @@ pub fn scan_local_javas(extra_paths: &[String]) -> Vec<JavaInstallation> {
     let mut seen = HashSet::new();
     let mut results = Vec::new();
     for cand in candidates {
-        let key_path = std::fs::canonicalize(&cand).unwrap_or(cand.clone());
-        let key = strip_unc_prefix(&key_path)
+        let key_path = std::fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+        let clean_cand = strip_unc_prefix(&key_path);
+        let bin_key = clean_cand
+            .parent()
+            .unwrap_or(&clean_cand)
             .to_string_lossy()
             .to_ascii_lowercase();
-        if !seen.insert(key) {
+        if !seen.insert(bin_key) {
             continue;
         }
         if let Ok(info) = probe_java_executable(&cand) {
@@ -506,6 +572,84 @@ mod tests {
             !found.is_empty(),
             "expected at least one local Java installation on host"
         );
+        assert!(
+            found.iter().all(|j| {
+                j.path
+                    .parent()
+                    .map(|p| !is_windows_java_shim_dir(p))
+                    .unwrap_or(true)
+            }),
+            "shim dirs should never be returned in scan_local_javas: {found:?}"
+        );
+    }
+
+    #[test]
+    fn skips_windows_java_shim_dirs_and_validates_runtime_dll_layouts() {
+        assert!(is_windows_java_shim_dir(Path::new(
+            r"C:\Program Files\Common Files\Oracle\Java\javapath"
+        )));
+        assert!(is_windows_java_shim_dir(Path::new(
+            r"C:\Program Files\Common Files\Oracle\Java\javapath_target_1422937"
+        )));
+        assert!(is_windows_java_shim_dir(Path::new(
+            r"C:\Program Files (x86)\Common Files\Oracle\Java\javapath"
+        )));
+        assert!(is_windows_java_shim_dir(Path::new(
+            r"C:\ProgramData\Oracle\Java\javapath"
+        )));
+        assert!(is_windows_java_shim_dir(Path::new(r"C:\Windows\System32")));
+        assert!(is_windows_java_shim_dir(Path::new(r"C:\Windows\SysWOW64")));
+        assert!(!is_windows_java_shim_dir(Path::new(
+            r"C:\Program Files\Java\jdk-27.0.1.1\bin"
+        )));
+        assert!(!is_windows_java_shim_dir(Path::new(
+            r"C:\Users\demo\AppData\Roaming\mc-launcher\runtimes\java-21\bin"
+        )));
+
+        let tmp = tempfile::tempdir().unwrap();
+
+        // 1. Broken directory missing java.dll must error without spawning dummy executables
+        let broken_bin = tmp.path().join("broken").join("bin");
+        std::fs::create_dir_all(&broken_bin).unwrap();
+        std::fs::write(broken_bin.join("java.exe"), b"dummy").unwrap();
+        std::fs::write(broken_bin.join("javaw.exe"), b"dummy").unwrap();
+        let broken_res = probe_java_executable(&broken_bin.join("java.exe"));
+        assert!(broken_res.is_err());
+
+        // 2. JDK 8 layout (jdk8/jre/bin/java.dll + jdk8/release)
+        let jdk8_root = tmp.path().join("jdk8");
+        std::fs::create_dir_all(jdk8_root.join("bin")).unwrap();
+        std::fs::create_dir_all(jdk8_root.join("jre").join("bin")).unwrap();
+        std::fs::write(jdk8_root.join("bin").join("javaw.exe"), b"dummy").unwrap();
+        std::fs::write(jdk8_root.join("jre").join("bin").join("java.dll"), b"dll").unwrap();
+        std::fs::write(
+            jdk8_root.join("release"),
+            "JAVA_VERSION=\"1.8.0_402\"\nIMPLEMENTOR=\"Temurin\"\nOS_ARCH=\"amd64\"\n",
+        )
+        .unwrap();
+        let j8 = probe_java_executable(&jdk8_root.join("bin").join("javaw.exe")).unwrap();
+        assert_eq!(j8.major_version, 8);
+        assert_eq!(j8.vendor, "Temurin");
+
+        // 3. Modern JDK layout (jdk21/bin/java.dll + jdk21/release)
+        let jdk21_root = tmp.path().join("jdk21");
+        std::fs::create_dir_all(jdk21_root.join("bin")).unwrap();
+        std::fs::write(jdk21_root.join("bin").join("javaw.exe"), b"dummy").unwrap();
+        std::fs::write(jdk21_root.join("bin").join("java.dll"), b"dll").unwrap();
+        std::fs::write(
+            jdk21_root.join("release"),
+            "JAVA_VERSION=\"21.0.5\"\nIMPLEMENTOR=\"Oracle Corporation\"\nOS_ARCH=\"amd64\"\n",
+        )
+        .unwrap();
+        let j21 = probe_java_executable(&jdk21_root.join("bin").join("javaw.exe")).unwrap();
+        assert_eq!(j21.major_version, 21);
+
+        // 4. javaw.exe-only dir without release or java.exe must not execute javaw.exe
+        let javaw_only = tmp.path().join("javaw_only").join("bin");
+        std::fs::create_dir_all(&javaw_only).unwrap();
+        std::fs::write(javaw_only.join("javaw.exe"), b"dummy").unwrap();
+        std::fs::write(javaw_only.join("java.dll"), b"dll").unwrap();
+        assert!(probe_java_executable(&javaw_only.join("javaw.exe")).is_err());
     }
 
     #[test]
