@@ -417,7 +417,7 @@ pub fn build_launch_spec(input: LaunchBuildInput) -> Result<LaunchSpec, Launcher
         "launcher_name",
         custom_window_title
             .clone()
-            .unwrap_or_else(|| "MCLauncher".into()),
+            .unwrap_or_else(|| "ArcMC".into()),
     );
     vars.insert("launcher_version", "0.1.0".into());
     vars.insert("classpath", classpath);

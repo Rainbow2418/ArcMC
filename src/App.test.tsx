@@ -5,6 +5,6 @@ import App from './App';
 describe('App baseline', () => {
   it('renders launcher title', () => {
     render(<App />);
-    expect(screen.getByText(/MC Launcher/i)).toBeInTheDocument();
+    expect(screen.getByText(/ArcMC/i)).toBeInTheDocument();
   });
 });

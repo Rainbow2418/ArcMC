@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MC Launcher",
+  "productName": "ArcMC",
   "version": "0.1.0",
   "identifier": "com.local.mc-launcher",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "MC Launcher",
+        "title": "ArcMC",
         "width": 1140,
         "height": 720,
         "minWidth": 920,

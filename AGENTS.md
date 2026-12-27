@@ -1,4 +1,4 @@
-# MC Launcher 项目规则与常驻记忆
+# ArcMC（MC Launcher）项目规则与常驻记忆
 
 本文件由 Antigravity 在每次对话与 `/compact` 后自动加载，用于保证项目架构、用户偏好、安全红线与关键技术不变量不失真。按需阅读详细索引请查看 `docs/project-memory.md` 与 `docs/roadmap-and-improvements.md`。
 
@@ -6,7 +6,7 @@
 
 ## 1. 项目定位与技术栈
 
-- **项目定位**：个人自用 / 好友分享的 Windows Minecraft 启动器（`d:\Desktop\MC-Launcher`）。
+- **项目定位**：**ArcMC**（原名 MC Launcher），个人自用 / 好友分享的 Windows Minecraft 启动器（仓库目录 `d:\Desktop\MC-Launcher`，crate 名 `mc-launcher` 与运行期 `%APPDATA%\mc-launcher\` 保持兼容不变）。
 - **技术栈**：Tauri v2（Rust 后端）+ React 19 + TypeScript + Tailwind CSS v4 + Vitest。
 
 ## 2. 用户偏好与交互规范

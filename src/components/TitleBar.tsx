@@ -37,12 +37,24 @@ export function TitleBar() {
     >
       <div data-tauri-drag-region className="flex items-center gap-2.5">
         <div
-          className="flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold text-white shadow-sm"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-white shadow-sm"
           style={{ background: 'var(--accent)' }}
         >
-          MC
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            className="h-3.5 w-3.5"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M4 17a8 8 0 0 1 16 0" />
+            <path d="M8.5 17a3.5 3.5 0 0 1 7 0" opacity="0.7" />
+          </svg>
         </div>
-        <span className="text-sm font-semibold tracking-wide">MC Launcher</span>
+        <span className="text-sm font-semibold tracking-wide">ArcMC</span>
       </div>
 
       <div className="flex items-center gap-1.5">

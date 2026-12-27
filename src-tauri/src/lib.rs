@@ -15,7 +15,7 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let state = AppState::initialize().expect("failed to initialize MC Launcher state");
+    let state = AppState::initialize().expect("failed to initialize ArcMC state");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -111,7 +111,7 @@ pub fn run() {
             commands::multiplayer::shutdown_multiplayer_core,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building MC Launcher")
+        .expect("error while building ArcMC")
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 let state = app_handle.state::<AppState>();

@@ -1,6 +1,6 @@
-# MC Launcher 项目记忆手册
+# ArcMC（MC Launcher）项目记忆手册
 
-本文档记录 MC Launcher 的全局架构、模块索引、运行时目录结构、关键设计决策（ADR）与后续发布/扩展待办，配合根目录的 `AGENTS.md` 防止长对话 `/compact` 或跨会话切换时产生上下文失真。
+本文档记录 **ArcMC**（原名 MC Launcher；内部 crate `mc-launcher`、仓库路径 `d:\Desktop\MC-Launcher` 与运行期 `%APPDATA%\mc-launcher\` 保持不变以兼容现有数据与 Mojang 白名单）的全局架构、模块索引、运行时目录结构、关键设计决策（ADR）与后续发布/扩展待办，配合根目录的 `AGENTS.md` 防止长对话 `/compact` 或跨会话切换时产生上下文失真。
 
 ---
 
