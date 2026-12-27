@@ -1,4 +1,5 @@
 pub mod config;
+pub mod download;
 pub mod error;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
