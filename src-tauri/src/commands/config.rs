@@ -29,6 +29,21 @@ pub fn save_config(
 }
 
 #[tauri::command]
+pub fn set_selected_version(
+    state: State<'_, AppState>,
+    version_id: Option<String>,
+) -> Result<AppConfig, LauncherError> {
+    let mut guard = state
+        .config
+        .lock()
+        .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+    let mut cfg = guard.get();
+    cfg.selected_version = version_id;
+    guard.save(cfg.clone())?;
+    Ok(cfg)
+}
+
+#[tauri::command]
 pub fn get_host_memory() -> HostMemoryInfo {
     probe_host_memory()
 }

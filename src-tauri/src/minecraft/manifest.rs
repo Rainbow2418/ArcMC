@@ -1,7 +1,8 @@
 use crate::config::models::DownloadSource;
 use crate::download::mirror::candidate_urls;
 use crate::error::LauncherError;
-use crate::minecraft::rules::Rule;
+use crate::minecraft::installer::validate_version_id;
+use crate::minecraft::rules::{evaluate_rules, Rule, RuleContext};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -218,10 +219,10 @@ pub async fn fetch_version_manifest(
     let mut last_err: Option<LauncherError> = None;
     for url in candidates {
         match client.get(&url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                let manifest: VersionManifest = resp.json().await?;
-                return Ok(manifest);
-            }
+            Ok(resp) if resp.status().is_success() => match resp.json::<VersionManifest>().await {
+                Ok(manifest) => return Ok(manifest),
+                Err(e) => last_err = Some(LauncherError::Network(e)),
+            },
             Ok(resp) => {
                 last_err = Some(LauncherError::Install(format!(
                     "拉取版本清单返回 HTTP {}",
@@ -237,6 +238,7 @@ pub async fn fetch_version_manifest(
 }
 
 pub fn read_version_json(mc_root: &Path, version_id: &str) -> Result<VersionJson, LauncherError> {
+    validate_version_id(version_id)?;
     let json_path = mc_root
         .join("versions")
         .join(version_id)
@@ -359,20 +361,43 @@ pub fn resolve_version(mc_root: &Path, version_id: &str) -> Result<ResolvedVersi
     // chain[0] is child-most, chain.last() is root parent (vanilla)
     let child = &chain[0];
     let root = chain.last().unwrap();
+    let rule_ctx = RuleContext::windows_x64();
 
-    let mut seen_lib_keys: HashSet<String> = HashSet::new();
+    let mut seen_artifact_keys: HashSet<String> = HashSet::new();
+    let mut seen_native_keys: HashSet<String> = HashSet::new();
     let mut merged_libraries: Vec<Library> = Vec::new();
     for layer in &chain {
         for lib in &layer.libraries {
-            // Keep natives separately if classifiers exist; dedup normal artifacts by group:artifact[:classifier]
-            let key = if lib.natives.is_some() {
-                format!("{}::natives", maven_artifact_key(&lib.name))
-            } else {
-                maven_artifact_key(&lib.name)
-            };
-            if seen_lib_keys.insert(key) {
-                merged_libraries.push(lib.clone());
+            if let Some(rules) = &lib.rules {
+                if !evaluate_rules(rules, &rule_ctx) {
+                    continue;
+                }
             }
+            let base_key = maven_artifact_key(&lib.name);
+            let has_natives = lib.natives.is_some();
+            let has_artifact = lib
+                .downloads
+                .as_ref()
+                .map(|d| d.artifact.is_some())
+                .unwrap_or(!has_natives);
+
+            let keep_artifact = has_artifact && seen_artifact_keys.insert(base_key.clone());
+            let keep_natives = has_natives && seen_native_keys.insert(base_key);
+
+            if !keep_artifact && !keep_natives {
+                continue;
+            }
+
+            let mut cloned = lib.clone();
+            if !keep_artifact {
+                if let Some(dl) = cloned.downloads.as_mut() {
+                    dl.artifact = None;
+                }
+            }
+            if !keep_natives {
+                cloned.natives = None;
+            }
+            merged_libraries.push(cloned);
         }
     }
 
@@ -525,5 +550,71 @@ mod tests {
         assert_eq!(resolved.jar_id, "1.21.4");
         assert_eq!(resolved.java_major, 21);
         assert_eq!(resolved.arguments.jvm.len(), 2);
+    }
+
+    #[test]
+    fn inherits_from_strips_superseded_parent_artifact_when_parent_has_natives_and_validates_id() {
+        let dir = tempdir().unwrap();
+        let v_root = dir.path().join("versions");
+        std::fs::create_dir_all(v_root.join("1.18.2")).unwrap();
+        std::fs::create_dir_all(v_root.join("1.18.2-Mod")).unwrap();
+
+        let parent = serde_json::json!({
+            "id": "1.18.2",
+            "mainClass": "net.minecraft.client.main.Main",
+            "libraries": [
+                {
+                    "name": "com.mojang:text2speech:1.11.3",
+                    "downloads": {
+                        "artifact": { "path": "com/mojang/text2speech/1.11.3/text2speech-1.11.3.jar", "url": "https://x/old.jar" },
+                        "classifiers": {
+                            "natives-windows": { "path": "com/mojang/text2speech/1.11.3/text2speech-1.11.3-natives-windows.jar", "url": "https://x/nat.jar" }
+                        }
+                    },
+                    "natives": { "windows": "natives-windows" }
+                },
+                {
+                    "name": "org.example:oslib:1.0",
+                    "rules": [{ "action": "allow", "os": { "name": "osx" } }]
+                },
+                {
+                    "name": "org.example:oslib:1.0",
+                    "rules": [{ "action": "allow", "os": { "name": "windows" } }]
+                }
+            ]
+        });
+        let child = serde_json::json!({
+            "id": "1.18.2-Mod",
+            "inheritsFrom": "1.18.2",
+            "libraries": [
+                {
+                    "name": "com.mojang:text2speech:1.13.9",
+                    "downloads": {
+                        "artifact": { "path": "com/mojang/text2speech/1.13.9/text2speech-1.13.9.jar", "url": "https://x/new.jar" }
+                    }
+                }
+            ]
+        });
+        std::fs::write(v_root.join("1.18.2/1.18.2.json"), serde_json::to_vec(&parent).unwrap()).unwrap();
+        std::fs::write(v_root.join("1.18.2-Mod/1.18.2-Mod.json"), serde_json::to_vec(&child).unwrap()).unwrap();
+
+        let resolved = resolve_version(dir.path(), "1.18.2-Mod").unwrap();
+        // Only child text2speech should carry an artifact; parent native entry must have artifact stripped
+        let artifact_versions: Vec<&str> = resolved
+            .libraries
+            .iter()
+            .filter(|l| l.name.starts_with("com.mojang:text2speech:"))
+            .filter(|l| l.downloads.as_ref().map(|d| d.artifact.is_some()).unwrap_or(true))
+            .map(|l| l.name.as_str())
+            .collect();
+        assert_eq!(artifact_versions, vec!["com.mojang:text2speech:1.13.9"]);
+        // Windows oslib must survive even though osx rule appeared first
+        assert!(resolved
+            .libraries
+            .iter()
+            .any(|l| l.name == "org.example:oslib:1.0"
+                && l.rules.as_ref().unwrap()[0].os.as_ref().unwrap().name.as_deref() == Some("windows")));
+        // Path traversal rejected in read_version_json
+        assert!(read_version_json(dir.path(), "../outside").is_err());
     }
 }

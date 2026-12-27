@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { applyThemeToDocument } from '../styles/themeEngine';
 import type {
@@ -106,6 +106,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [gameLogs, setGameLogs] = useState<GameLogEvent[]>([]);
   const [lastExit, setLastExit] = useState<GameExitEvent | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const configRef = useRef<AppConfig>(FALLBACK_CONFIG);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
 
   const pushToast = useCallback((kind: ToastItem['kind'], message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -226,31 +233,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateConfig = useCallback(
     async (next: AppConfig) => {
+      configRef.current = next;
       setConfig(next);
       if (!isTauriRuntime()) return;
-      try {
-        const saved = await api.saveConfig(next);
-        setConfig(saved);
-      } catch (e) {
-        pushToast('error', `保存设置失败: ${formatError(e)}`);
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
       }
+      saveTimerRef.current = setTimeout(() => {
+        const snapshot = configRef.current;
+        saveChainRef.current = saveChainRef.current.then(async () => {
+          try {
+            await api.saveConfig(snapshot);
+          } catch (e) {
+            pushToast('error', `保存设置失败: ${formatError(e)}`);
+          }
+        });
+      }, 150);
     },
     [pushToast],
   );
 
   const replaceConfigLocal = useCallback((next: AppConfig) => {
+    configRef.current = next;
     setConfig(next);
   }, []);
 
   const updateTheme = useCallback(
     async (patch: Partial<ThemeConfig>) => {
+      const latest = configRef.current;
       const next: AppConfig = {
-        ...config,
-        theme: { ...config.theme, ...patch },
+        ...latest,
+        theme: { ...latest.theme, ...patch },
       };
       await updateConfig(next);
     },
-    [config, updateConfig],
+    [updateConfig],
   );
 
   const pickWallpaper = useCallback(async () => {
@@ -307,8 +324,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
         pushToast('success', `版本 ${installedId} 安装完成！`);
         await refreshLocalVersions();
-        const nextCfg = { ...config, selectedVersion: installedId };
-        await updateConfig(nextCfg);
+        if (isTauriRuntime()) {
+          const updatedCfg = await api.setSelectedVersion(installedId);
+          replaceConfigLocal(updatedCfg);
+        }
       } catch (e) {
         const msg = formatError(e);
         const cancelled = msg.includes('取消');
@@ -327,7 +346,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast(cancelled ? 'info' : 'error', msg);
       }
     },
-    [config, pushToast, refreshLocalVersions, updateConfig],
+    [pushToast, refreshLocalVersions, replaceConfigLocal],
   );
 
   const cancelDownload = useCallback(async (taskId: string) => {
@@ -340,9 +359,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLastExit(null);
       setGameLogs([]);
       try {
-        const info = await api.launchGame(versionId);
-        setRunningGames((prev) => [...prev, info]);
-        pushToast('success', `正在启动 ${versionId} (PID ${info.pid})`);
+        const res = await api.launchGame(versionId);
+        setRunningGames((prev) => [...prev, res.instance]);
+        if (res.javaWarning) {
+          pushToast('info', `Java 兼容提示：${res.javaWarning}`);
+        }
+        pushToast('success', `正在启动 ${versionId} (PID ${res.instance.pid})`);
       } catch (e) {
         pushToast('error', formatError(e));
       }

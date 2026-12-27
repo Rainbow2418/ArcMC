@@ -19,6 +19,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::config::get_config,
             commands::config::save_config,
+            commands::config::set_selected_version,
             commands::config::get_host_memory,
             commands::config::open_path_in_explorer,
             commands::auth::add_offline_account,

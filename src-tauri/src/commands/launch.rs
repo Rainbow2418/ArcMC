@@ -5,21 +5,31 @@ use crate::config::models::{AccountKind, InstanceOverride, PostLaunchAction};
 use crate::config::probe_host_memory;
 use crate::config::secrets::AccountSecret;
 use crate::error::LauncherError;
-use crate::java::{scan_local_javas, select_best_java};
+use crate::java::{probe_java_executable, scan_local_javas, select_best_java};
+use crate::minecraft::installer::validate_version_id;
 use crate::minecraft::launch::{
     build_launch_spec, AuthlibInjection, LaunchBuildInput, RunningInstanceInfo,
 };
 use crate::minecraft::manifest::resolve_version;
 use chrono::Utc;
-use std::path::PathBuf;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchResponse {
+    pub instance: RunningInstanceInfo,
+    pub java_warning: Option<String>,
+}
 
 #[tauri::command]
 pub async fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
     version_id: String,
-) -> Result<RunningInstanceInfo, LauncherError> {
+) -> Result<LaunchResponse, LauncherError> {
+    validate_version_id(&version_id)?;
     let (cfg, app_data_dir) = {
         let guard = state
             .config
@@ -138,16 +148,41 @@ pub async fn launch_game(
         }
     };
 
-    // 2. Resolve Java executable
-    let java_path = if let Some(override_java) = inst_override.java_path.as_deref().filter(|s| !s.is_empty()) {
+    // 2. Resolve Java executable & collect compatibility warning
+    let mut java_warning: Option<String> = None;
+    let java_path = if let Some(override_java) =
+        inst_override.java_path.as_deref().filter(|s| !s.is_empty())
+    {
+        let p_str = override_java.to_string();
+        if let Ok(Ok(info)) =
+            tokio::task::spawn_blocking(move || probe_java_executable(Path::new(&p_str))).await
+        {
+            if info.major_version != resolved.java_major {
+                java_warning = Some(format!(
+                    "当前版本独立指定的 Java {} 与推荐 Java {} 不一致",
+                    info.major_version, resolved.java_major
+                ));
+            }
+        }
         PathBuf::from(override_java)
     } else if !cfg.java.auto_select {
-        PathBuf::from(
-            cfg.java
-                .custom_java_path
-                .clone()
-                .ok_or_else(|| LauncherError::Java("请在设置中指定 Java 路径或开启自动选择".into()))?,
-        )
+        let custom = cfg
+            .java
+            .custom_java_path
+            .clone()
+            .ok_or_else(|| LauncherError::Java("请在设置中指定 Java 路径或开启自动选择".into()))?;
+        let p_str = custom.clone();
+        if let Ok(Ok(info)) =
+            tokio::task::spawn_blocking(move || probe_java_executable(Path::new(&p_str))).await
+        {
+            if info.major_version != resolved.java_major {
+                java_warning = Some(format!(
+                    "全局指定的 Java {} 与推荐 Java {} 不一致",
+                    info.major_version, resolved.java_major
+                ));
+            }
+        }
+        PathBuf::from(custom)
     } else {
         let mut extra = cfg.java.extra_java_paths.clone();
         if let Some(custom) = &cfg.java.custom_java_path {
@@ -157,6 +192,7 @@ pub async fn launch_game(
             .await
             .map_err(|e| LauncherError::Internal(e.to_string()))?;
         let matched = select_best_java(&javas, resolved.java_major);
+        java_warning = matched.warning.clone();
         matched
             .selected
             .ok_or_else(|| {
@@ -243,7 +279,10 @@ pub async fn launch_game(
         }
     }
 
-    Ok(info)
+    Ok(LaunchResponse {
+        instance: info,
+        java_warning,
+    })
 }
 
 #[tauri::command]

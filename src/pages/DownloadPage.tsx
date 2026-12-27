@@ -390,7 +390,7 @@ export function DownloadPage({
                       aria-label="加载器版本"
                       value={selectedLoaderVer}
                       onChange={(e) => handleLoaderVersionChange(e.target.value)}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[#0f172a] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     >
                       {loaderVersions.slice(0, 50).map((opt) => (
                         <option key={opt.version} value={opt.version}>

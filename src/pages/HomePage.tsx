@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Cpu,
   DownloadCloud,
   HardDrive,
@@ -8,7 +9,10 @@ import {
   Terminal,
   UserCircle2,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api, isTauriRuntime } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
+import type { JavaMatchResult } from '../types/launcher';
 
 export function HomePage() {
   const {
@@ -30,6 +34,26 @@ export function HomePage() {
       ? config.selectedVersion
       : localVersions[0]?.id ?? '';
   const selectedVersion = localVersions.find((v) => v.id === selectedVersionId);
+  const [javaMatch, setJavaMatch] = useState<JavaMatchResult | null>(null);
+
+  useEffect(() => {
+    if (!selectedVersionId || !isTauriRuntime()) {
+      setJavaMatch(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .matchJavaForVersion(selectedVersionId)
+      .then((res) => {
+        if (!cancelled) setJavaMatch(res);
+      })
+      .catch(() => {
+        if (!cancelled) setJavaMatch(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersionId, javas, config.java, config.instanceOverrides]);
 
   const effectiveMaxMem = config.memory.autoAllocate
     ? hostMemory.recommendedMaxMb
@@ -74,6 +98,14 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Java Compatibility Warning */}
+      {javaMatch?.warning && (
+        <section className="glass-card flex items-center gap-2.5 rounded-2xl border-amber-500/40 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+          <span>{javaMatch.warning}</span>
+        </section>
+      )}
 
       {/* Running Instances Bar */}
       {runningGames.length > 0 && (
@@ -143,7 +175,11 @@ export function HomePage() {
                 className="mt-0.5 bg-transparent text-sm font-bold outline-none"
               >
                 {localVersions.map((v) => (
-                  <option key={v.id} value={v.id} className="bg-[#0f172a] text-white">
+                  <option
+                    key={v.id}
+                    value={v.id}
+                    className="bg-[rgb(var(--surface-elevated-rgb))] text-[var(--text-primary)]"
+                  >
                     {v.id} ({v.loaderKind})
                   </option>
                 ))}

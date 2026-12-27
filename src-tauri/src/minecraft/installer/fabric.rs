@@ -32,14 +32,15 @@ pub async fn list_fabric_versions(
     for url in candidate_urls(&official, source) {
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
-                let entries: Vec<FabricLoaderEntry> = resp.json().await?;
-                return Ok(entries
-                    .into_iter()
-                    .map(|e| LoaderVersionOption {
-                        version: e.loader.version,
-                        stable: e.loader.stable,
-                    })
-                    .collect());
+                if let Ok(entries) = resp.json::<Vec<FabricLoaderEntry>>().await {
+                    return Ok(entries
+                        .into_iter()
+                        .map(|e| LoaderVersionOption {
+                            version: e.loader.version,
+                            stable: e.loader.stable,
+                        })
+                        .collect());
+                }
             }
         }
     }
@@ -81,8 +82,10 @@ pub async fn install_fabric(
     for url in candidate_urls(&official_profile, source) {
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
-                profile_val = Some(resp.json().await?);
-                break;
+                if let Ok(parsed) = resp.json::<serde_json::Value>().await {
+                    profile_val = Some(parsed);
+                    break;
+                }
             }
         }
     }

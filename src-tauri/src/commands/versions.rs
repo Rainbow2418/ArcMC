@@ -67,6 +67,30 @@ pub async fn list_loader_versions(
     }
 }
 
+fn recommended_java_for_mc_version(mc_root: &std::path::Path, mc_version: &str) -> u32 {
+    if let Ok(vj) = crate::minecraft::manifest::read_version_json(mc_root, mc_version) {
+        if let Some(jv) = vj.java_version {
+            return jv.major_version;
+        }
+    }
+    let parts: Vec<u32> = mc_version
+        .split('.')
+        .filter_map(|s| s.parse::<u32>().ok())
+        .collect();
+    if parts.first() == Some(&1) {
+        let minor = parts.get(1).copied().unwrap_or(0);
+        let patch = parts.get(2).copied().unwrap_or(0);
+        if minor >= 21 || (minor == 20 && patch >= 5) {
+            return 21;
+        }
+        if minor >= 17 {
+            return 17;
+        }
+        return 8;
+    }
+    21
+}
+
 #[tauri::command]
 pub async fn install_game_version(
     app: AppHandle,
@@ -86,6 +110,8 @@ pub async fn install_game_version(
         guard.get()
     };
 
+    let mc_root = PathBuf::from(&cfg.minecraft_dir);
+
     // Determine Java executable if needed for Forge/NeoForge processors
     let java_path = if matches!(
         loader,
@@ -98,10 +124,11 @@ pub async fn install_game_version(
             if let Some(custom) = &cfg.java.custom_java_path {
                 extra.push(custom.clone());
             }
+            let required_java = recommended_java_for_mc_version(&mc_root, &mc_version);
             let javas = tokio::task::spawn_blocking(move || scan_local_javas(&extra))
                 .await
                 .map_err(|e| LauncherError::Internal(e.to_string()))?;
-            select_best_java(&javas, 21)
+            select_best_java(&javas, required_java)
                 .selected
                 .or_else(|| javas.into_iter().next())
                 .map(|j| j.path)

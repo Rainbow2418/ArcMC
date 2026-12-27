@@ -107,16 +107,19 @@ pub fn extract_native_jar(
     let mut archive = zip::ZipArchive::new(file)?;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        let name = entry.name().to_string();
-        if entry.is_dir() || name.contains("..") {
+        if entry.is_dir() {
             continue;
         }
+        let Some(enclosed) = entry.enclosed_name() else {
+            continue;
+        };
+        let name = enclosed.to_string_lossy().replace('\\', "/");
         if name.starts_with("META-INF/")
             || excludes.iter().any(|ex| name.starts_with(ex.as_str()))
         {
             continue;
         }
-        let out_path = dest_dir.join(&name);
+        let out_path = dest_dir.join(&enclosed);
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -124,6 +127,14 @@ pub fn extract_native_jar(
         std::io::copy(&mut entry, &mut out_file)?;
     }
     Ok(())
+}
+
+pub fn decode_log_line(raw: &[u8]) -> String {
+    let trimmed = raw
+        .strip_suffix(b"\r\n")
+        .or_else(|| raw.strip_suffix(b"\n"))
+        .unwrap_or(raw);
+    String::from_utf8_lossy(trimmed).into_owned()
 }
 
 fn expand_arg_entries(entries: &[ArgEntry], ctx: &RuleContext) -> Vec<String> {
@@ -329,26 +340,31 @@ pub fn build_launch_spec(input: LaunchBuildInput) -> Result<LaunchSpec, Launcher
         }
     }
 
-    let raw_jvm = if !input.version.arguments.jvm.is_empty() {
-        expand_arg_entries(&input.version.arguments.jvm, &ctx)
-    } else {
-        vec![
-            "-Djava.library.path=${natives_directory}".into(),
-            "-cp".into(),
-            "${classpath}".into(),
-        ]
-    };
+    let mut raw_jvm = expand_arg_entries(&input.version.arguments.jvm, &ctx);
+    let has_lib_path = raw_jvm
+        .iter()
+        .any(|a| a.contains("-Djava.library.path="));
+    if !has_lib_path {
+        raw_jvm.push("-Djava.library.path=${natives_directory}".into());
+    }
+    let has_cp = raw_jvm
+        .iter()
+        .any(|a| a == "-cp" || a == "-classpath" || a.contains("${classpath}"));
+    if !has_cp {
+        raw_jvm.push("-cp".into());
+        raw_jvm.push("${classpath}".into());
+    }
     for a in raw_jvm {
         jvm_args.push(substitute_placeholders(&a, &vars));
     }
 
-    let raw_game = if !input.version.arguments.game.is_empty() {
-        expand_arg_entries(&input.version.arguments.game, &ctx)
-    } else if let Some(legacy) = &input.version.minecraft_arguments {
-        legacy.split_whitespace().map(|s| s.to_string()).collect()
-    } else {
-        Vec::new()
-    };
+    let mut raw_game: Vec<String> = Vec::new();
+    if let Some(legacy) = &input.version.minecraft_arguments {
+        raw_game.extend(legacy.split_whitespace().map(|s| s.to_string()));
+    }
+    if !input.version.arguments.game.is_empty() {
+        raw_game.extend(expand_arg_entries(&input.version.arguments.game, &ctx));
+    }
     let game_args: Vec<String> = raw_game
         .iter()
         .map(|a| substitute_placeholders(a, &vars))
@@ -438,8 +454,14 @@ impl ProcessManager {
             let id = instance_id.clone();
             let cb = Arc::clone(&on_log);
             tokio::spawn(async move {
-                let mut lines = BufReader::new(stdout).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
+                let mut reader = BufReader::new(stdout);
+                let mut buf = Vec::new();
+                while let Ok(n) = reader.read_until(b'\n', &mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let line = decode_log_line(&buf);
+                    buf.clear();
                     cb(GameLogEvent {
                         instance_id: id.clone(),
                         stream: "stdout".into(),
@@ -453,8 +475,14 @@ impl ProcessManager {
             let id = instance_id.clone();
             let cb = Arc::clone(&on_log);
             tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
+                let mut reader = BufReader::new(stderr);
+                let mut buf = Vec::new();
+                while let Ok(n) = reader.read_until(b'\n', &mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let line = decode_log_line(&buf);
+                    buf.clear();
                     cb(GameLogEvent {
                         instance_id: id.clone(),
                         stream: "stderr".into(),
@@ -699,5 +727,70 @@ mod tests {
         extract_native_jar(&jar_path, &dest, &["META-INF/".into()]).unwrap();
         assert!(dest.join("lwjgl.dll").exists());
         assert!(!dest.join("META-INF/MANIFEST.MF").exists());
+    }
+
+    #[test]
+    fn legacy_minecraft_args_preserve_cp_natives_and_append_child_args() {
+        let dir = tempdir().unwrap();
+        let mc_root = dir.path().to_path_buf();
+        std::fs::create_dir_all(mc_root.join("versions/1.12.2")).unwrap();
+        std::fs::write(mc_root.join("versions/1.12.2/1.12.2.jar"), b"jar").unwrap();
+
+        let version = ResolvedVersion {
+            id: "1.12.2-Mod".into(),
+            jar_id: "1.12.2".into(),
+            mc_version: "1.12.2".into(),
+            main_class: "net.minecraft.launchwrapper.Launch".into(),
+            version_type: "release".into(),
+            assets_id: "1.12".into(),
+            asset_index: None,
+            java_major: 8,
+            minecraft_arguments: Some("--username ${auth_player_name} --version ${version_name}".into()),
+            arguments: Arguments {
+                jvm: vec![ArgEntry::Simple("-DFabricMcEmu=net.minecraft.client.main.Main".into())],
+                game: vec![ArgEntry::Simple("--tweakClass".into()), ArgEntry::Simple("foo.Tweak".into())],
+            },
+            libraries: vec![],
+            logging: None,
+        };
+
+        let spec = build_launch_spec(LaunchBuildInput {
+            mc_root,
+            version,
+            account: AccountMeta {
+                id: "offline:1".into(),
+                kind: AccountKind::Offline,
+                username: "Steve".into(),
+                uuid: "00000000-0000-3000-8000-000000000000".into(),
+                avatar_url: None,
+                yggdrasil_api_url: None,
+                yggdrasil_server_name: None,
+            },
+            access_token: "0".into(),
+            java_path: PathBuf::from(r"C:\Java\javaw.exe"),
+            global_isolation: true,
+            isolation_override: IsolationMode::Inherit,
+            min_memory_mb: 512,
+            max_memory_mb: 1024,
+            extra_jvm_args: vec![],
+            authlib: None,
+        })
+        .unwrap();
+
+        assert!(spec.jvm_args.iter().any(|a| a.starts_with("-Djava.library.path=")));
+        assert!(spec.jvm_args.iter().any(|a| a == "-cp"));
+        assert!(spec.game_args.contains(&"--username".to_string()));
+        assert!(spec.game_args.contains(&"Steve".to_string()));
+        assert!(spec.game_args.contains(&"--tweakClass".to_string()));
+    }
+
+    #[test]
+    fn decode_log_bytes_survives_non_utf8_gbk_bytes() {
+        // Non-UTF-8 bytes (e.g., GBK "错误") must not fail or abort log decoding
+        let gbk_bytes = b"ERROR: \xb4\xed\xce\xf3 occurred\r\n";
+        let decoded = decode_log_line(gbk_bytes);
+        assert!(decoded.contains("ERROR:"));
+        assert!(decoded.contains("occurred"));
+        assert!(!decoded.ends_with('\n'));
     }
 }

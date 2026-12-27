@@ -141,6 +141,7 @@ export function AccountsPage() {
       profile,
       accessToken: authRes.accessToken,
       clientToken: authRes.clientToken,
+      needsProfileBind: !authRes.selectedProfile,
     });
     replaceConfigLocal(updated);
     setYggPass('');

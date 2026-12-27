@@ -190,6 +190,11 @@ export interface RunningInstanceInfo {
   pid: number;
 }
 
+export interface LaunchResponse {
+  instance: RunningInstanceInfo;
+  javaWarning?: string | null;
+}
+
 export interface GameLogEvent {
   instanceId: string;
   stream: 'stdout' | 'stderr' | string;

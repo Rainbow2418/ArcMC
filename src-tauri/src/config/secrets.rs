@@ -132,9 +132,6 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), LauncherError> {
     }
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, data)?;
-    if path.exists() {
-        let _ = std::fs::remove_file(path);
-    }
     std::fs::rename(&tmp, path)?;
     Ok(())
 }

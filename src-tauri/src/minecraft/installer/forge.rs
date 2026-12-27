@@ -96,6 +96,26 @@ pub fn resolve_processor_token(
     mc_jar: &Path,
     extracted_dir: &Path,
 ) -> Result<String, LauncherError> {
+    resolve_processor_token_full(
+        token,
+        data,
+        mc_root,
+        mc_jar,
+        extracted_dir,
+        Path::new(""),
+        "",
+    )
+}
+
+pub fn resolve_processor_token_full(
+    token: &str,
+    data: &HashMap<String, ForgeDataEntry>,
+    mc_root: &Path,
+    mc_jar: &Path,
+    extracted_dir: &Path,
+    installer_jar: &Path,
+    mc_version: &str,
+) -> Result<String, LauncherError> {
     if token.starts_with('\'') && token.ends_with('\'') && token.len() >= 2 {
         return Ok(token[1..token.len() - 1].to_string());
     }
@@ -115,6 +135,8 @@ pub fn resolve_processor_token(
             "SIDE" => Ok("client".to_string()),
             "ROOT" => Ok(mc_root.to_string_lossy().to_string()),
             "LIBRARY_DIR" => Ok(mc_root.join("libraries").to_string_lossy().to_string()),
+            "INSTALLER" => Ok(installer_jar.to_string_lossy().to_string()),
+            "MINECRAFT_VERSION" => Ok(mc_version.to_string()),
             other => {
                 let entry = data.get(other).ok_or_else(|| {
                     LauncherError::Install(format!("Forge install_profile 缺少数据键: {other}"))
@@ -185,22 +207,29 @@ pub async fn list_forge_versions(
     }
 
     let meta_url = "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml";
-    for url in candidate_urls(meta_url, source) {
-        if let Ok(resp) = client.get(&url).send().await {
+    let candidates = candidate_urls(meta_url, source);
+    for (idx, url) in candidates.iter().enumerate() {
+        let is_last = idx + 1 == candidates.len();
+        if let Ok(resp) = client.get(url).send().await {
             if resp.status().is_success() {
-                let xml = resp.text().await?;
-                let prefix = format!("{mc_version}-");
-                let mut matched: Vec<LoaderVersionOption> = parse_maven_metadata_versions(&xml)
-                    .into_iter()
-                    .filter_map(|v| {
-                        v.strip_prefix(&prefix).map(|ver| LoaderVersionOption {
-                            version: ver.to_string(),
-                            stable: true,
+                if let Ok(xml) = resp.text().await {
+                    let parsed = parse_maven_metadata_versions(&xml);
+                    if parsed.is_empty() && !is_last {
+                        continue;
+                    }
+                    let prefix = format!("{mc_version}-");
+                    let mut matched: Vec<LoaderVersionOption> = parsed
+                        .into_iter()
+                        .filter_map(|v| {
+                            v.strip_prefix(&prefix).map(|ver| LoaderVersionOption {
+                                version: ver.to_string(),
+                                stable: true,
+                            })
                         })
-                    })
-                    .collect();
-                matched.reverse();
-                return Ok(matched);
+                        .collect();
+                    matched.reverse();
+                    return Ok(matched);
+                }
             }
         }
     }
@@ -208,6 +237,23 @@ pub async fn list_forge_versions(
     Err(LauncherError::Install(format!(
         "获取 MC {mc_version} 的 Forge 版本列表失败"
     )))
+}
+
+pub fn neoforge_installer_url(mc_version: &str, loader_version: &str) -> String {
+    if mc_version == "1.20.1" {
+        let full_ver = if loader_version.starts_with("1.20.1-") {
+            loader_version.to_string()
+        } else {
+            format!("1.20.1-{loader_version}")
+        };
+        format!(
+            "https://maven.neoforged.net/releases/net/neoforged/forge/{full_ver}/forge-{full_ver}-installer.jar"
+        )
+    } else {
+        format!(
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/{loader_version}/neoforge-{loader_version}-installer.jar"
+        )
+    }
 }
 
 fn neoforge_prefix_for_mc(mc_version: &str) -> Option<String> {
@@ -231,39 +277,68 @@ pub async fn list_neoforge_versions(
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
                 if let Ok(mut entries) = resp.json::<Vec<BmclForgeEntry>>().await {
-                    entries.reverse();
-                    return Ok(entries
-                        .into_iter()
-                        .map(|e| {
-                            let stable = !e.version.contains("beta") && !e.version.contains("alpha");
-                            LoaderVersionOption {
-                                version: e.version,
-                                stable,
-                            }
-                        })
-                        .collect());
+                    if !entries.is_empty() {
+                        entries.reverse();
+                        return Ok(entries
+                            .into_iter()
+                            .map(|e| {
+                                let stable =
+                                    !e.version.contains("beta") && !e.version.contains("alpha");
+                                LoaderVersionOption {
+                                    version: e.version,
+                                    stable,
+                                }
+                            })
+                            .collect());
+                    }
                 }
             }
         }
     }
 
-    let prefix = neoforge_prefix_for_mc(mc_version).unwrap_or_default();
-    let meta_url =
-        "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
-    for url in candidate_urls(meta_url, source) {
-        if let Ok(resp) = client.get(&url).send().await {
+    let (meta_url, filter_prefix, strip_mc_prefix) = if mc_version == "1.20.1" {
+        (
+            "https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml",
+            "1.20.1-47.1.".to_string(),
+            true,
+        )
+    } else {
+        (
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml",
+            neoforge_prefix_for_mc(mc_version).unwrap_or_default(),
+            false,
+        )
+    };
+
+    let candidates = candidate_urls(meta_url, source);
+    for (idx, url) in candidates.iter().enumerate() {
+        let is_last = idx + 1 == candidates.len();
+        if let Ok(resp) = client.get(url).send().await {
             if resp.status().is_success() {
-                let xml = resp.text().await?;
-                let mut matched: Vec<LoaderVersionOption> = parse_maven_metadata_versions(&xml)
-                    .into_iter()
-                    .filter(|v| !prefix.is_empty() && v.starts_with(&prefix))
-                    .map(|v| {
-                        let stable = !v.contains("beta") && !v.contains("alpha");
-                        LoaderVersionOption { version: v, stable }
-                    })
-                    .collect();
-                matched.reverse();
-                return Ok(matched);
+                if let Ok(xml) = resp.text().await {
+                    let parsed = parse_maven_metadata_versions(&xml);
+                    if parsed.is_empty() && !is_last {
+                        continue;
+                    }
+                    let mut matched: Vec<LoaderVersionOption> = parsed
+                        .into_iter()
+                        .filter(|v| !filter_prefix.is_empty() && v.starts_with(&filter_prefix))
+                        .map(|v| {
+                            let ver = if strip_mc_prefix {
+                                v.strip_prefix("1.20.1-").unwrap_or(&v).to_string()
+                            } else {
+                                v
+                            };
+                            let stable = !ver.contains("beta") && !ver.contains("alpha");
+                            LoaderVersionOption {
+                                version: ver,
+                                stable,
+                            }
+                        })
+                        .collect();
+                    matched.reverse();
+                    return Ok(matched);
+                }
             }
         }
     }
@@ -345,18 +420,27 @@ pub async fn install_forge_or_neoforge(
     )
     .await?;
 
-    // 2. Download installer JAR into temp directory
+    // 2. Download installer JAR into a fresh temp directory (cleaned up automatically on exit)
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     let work_dir = mc_root
         .join("versions")
         .join(custom_version_id)
         .join(".installer_tmp");
+    if work_dir.exists() {
+        let _ = tokio::fs::remove_dir_all(&work_dir).await;
+    }
     tokio::fs::create_dir_all(&work_dir).await?;
+    let _cleanup_guard = TempDirGuard(work_dir.clone());
     let installer_jar = work_dir.join("installer.jar");
 
     let official_installer_url = if is_neoforge {
-        format!(
-            "https://maven.neoforged.net/releases/net/neoforged/neoforge/{loader_version}/neoforge-{loader_version}-installer.jar"
-        )
+        neoforge_installer_url(mc_version, loader_version)
     } else {
         let full_ver = if loader_version.starts_with(&format!("{mc_version}-")) {
             loader_version.to_string()
@@ -409,12 +493,15 @@ pub async fn install_forge_or_neoforge(
 
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i)?;
-            let name = entry.name().to_string();
-            if entry.is_dir() || name.contains("..") {
+            if entry.is_dir() {
                 continue;
             }
+            let Some(enclosed) = entry.enclosed_name() else {
+                continue;
+            };
+            let name = enclosed.to_string_lossy().replace('\\', "/");
             if name.starts_with("data/") {
-                let out = extracted_dir.join(&name);
+                let out = extracted_dir.join(&enclosed);
                 if let Some(p) = out.parent() {
                     std::fs::create_dir_all(p)?;
                 }
@@ -545,14 +632,23 @@ pub async fn install_forge_or_neoforge(
         if !proc_def.outputs.is_empty() {
             let mut all_valid = true;
             for (k_tok, sha_tok) in &proc_def.outputs {
-                let out_path_str =
-                    resolve_processor_token(k_tok, &profile.data, mc_root, &mc_jar, &extracted_dir)?;
-                let expected_sha = resolve_processor_token(
+                let out_path_str = resolve_processor_token_full(
+                    k_tok,
+                    &profile.data,
+                    mc_root,
+                    &mc_jar,
+                    &extracted_dir,
+                    &installer_jar,
+                    mc_version,
+                )?;
+                let expected_sha = resolve_processor_token_full(
                     sha_tok,
                     &profile.data,
                     mc_root,
                     &mc_jar,
                     &extracted_dir,
+                    &installer_jar,
+                    mc_version,
                 )?;
                 if !verify_file_sha1(Path::new(&out_path_str), &expected_sha).unwrap_or(false) {
                     all_valid = false;
@@ -583,12 +679,14 @@ pub async fn install_forge_or_neoforge(
 
         let mut resolved_args = Vec::with_capacity(proc_def.args.len());
         for tok in &proc_def.args {
-            resolved_args.push(resolve_processor_token(
+            resolved_args.push(resolve_processor_token_full(
                 tok,
                 &profile.data,
                 mc_root,
                 &mc_jar,
                 &extracted_dir,
+                &installer_jar,
+                mc_version,
             )?);
         }
 
@@ -616,10 +714,24 @@ pub async fn install_forge_or_neoforge(
         }
 
         for (k_tok, sha_tok) in &proc_def.outputs {
-            let out_path_str =
-                resolve_processor_token(k_tok, &profile.data, mc_root, &mc_jar, &extracted_dir)?;
-            let expected_sha =
-                resolve_processor_token(sha_tok, &profile.data, mc_root, &mc_jar, &extracted_dir)?;
+            let out_path_str = resolve_processor_token_full(
+                k_tok,
+                &profile.data,
+                mc_root,
+                &mc_jar,
+                &extracted_dir,
+                &installer_jar,
+                mc_version,
+            )?;
+            let expected_sha = resolve_processor_token_full(
+                sha_tok,
+                &profile.data,
+                mc_root,
+                &mc_jar,
+                &extracted_dir,
+                &installer_jar,
+                mc_version,
+            )?;
             if !verify_file_sha1(Path::new(&out_path_str), &expected_sha)? {
                 return Err(LauncherError::Install(format!(
                     "加载器处理器输出校验失败: {out_path_str}"
@@ -743,5 +855,49 @@ mod tests {
         assert_eq!(extracted["id"], "1.7.10-MyForge");
         assert_eq!(extracted["inheritsFrom"], "1.7.10");
         assert_eq!(extracted["libraries"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn forge_resolves_installer_and_mc_version_tokens_and_neoforge_1201_url() {
+        let data = HashMap::new();
+        let mc_root = PathBuf::from(r"C:\mc");
+        let mc_jar = PathBuf::from(r"C:\mc\versions\1.20.1\1.20.1.jar");
+        let extracted = PathBuf::from(r"C:\tmp\forge");
+        let installer_jar = PathBuf::from(r"C:\tmp\installer.jar");
+
+        assert_eq!(
+            resolve_processor_token_full(
+                "{INSTALLER}",
+                &data,
+                &mc_root,
+                &mc_jar,
+                &extracted,
+                &installer_jar,
+                "1.20.1"
+            )
+            .unwrap(),
+            r"C:\tmp\installer.jar"
+        );
+        assert_eq!(
+            resolve_processor_token_full(
+                "{MINECRAFT_VERSION}",
+                &data,
+                &mc_root,
+                &mc_jar,
+                &extracted,
+                &installer_jar,
+                "1.20.1"
+            )
+            .unwrap(),
+            "1.20.1"
+        );
+        assert_eq!(
+            neoforge_installer_url("1.20.1", "47.1.106"),
+            "https://maven.neoforged.net/releases/net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar"
+        );
+        assert_eq!(
+            neoforge_installer_url("1.21.4", "21.4.12"),
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.4.12/neoforge-21.4.12-installer.jar"
+        );
     }
 }

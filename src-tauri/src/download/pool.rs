@@ -231,9 +231,6 @@ impl DownloadPool {
             }
         }
 
-        if dest.exists() {
-            let _ = tokio::fs::remove_file(dest).await;
-        }
         tokio::fs::rename(tmp, dest).await?;
         Ok(total)
     }
@@ -493,5 +490,27 @@ mod tests {
 
         assert_eq!(bytes, payload.len() as u64);
         assert_eq!(std::fs::read(&dest).unwrap(), payload);
+
+        // Also verify 502 mirror fallback
+        let mirror502 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/a.jar"))
+            .respond_with(ResponseTemplate::new(502))
+            .mount(&mirror502)
+            .await;
+        let dest2 = dir.path().join("b.jar");
+        let bytes2 = pool
+            .download_item_with_candidates(
+                &[
+                    format!("{}/a.jar", mirror502.uri()),
+                    format!("{}/a.jar", official.uri()),
+                ],
+                &dest2,
+                Some(&sha1_hex(payload)),
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bytes2, payload.len() as u64);
     }
 }

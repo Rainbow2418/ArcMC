@@ -11,11 +11,12 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum LoaderSelection {
     Vanilla,
     Fabric { loader_version: String },
     Forge { forge_version: String },
+    #[serde(rename = "neoforge")]
     NeoForge { neoforge_version: String },
 }
 
@@ -168,5 +169,38 @@ mod tests {
                 "expected '{good}' to be accepted"
             );
         }
+    }
+
+    #[test]
+    fn loader_selection_deserializes_frontend_camel_case_payloads() {
+        let v: LoaderSelection = serde_json::from_str(r#"{"type":"vanilla"}"#).unwrap();
+        assert_eq!(v, LoaderSelection::Vanilla);
+
+        let f: LoaderSelection =
+            serde_json::from_str(r#"{"type":"fabric","loaderVersion":"0.16.10"}"#).unwrap();
+        assert_eq!(
+            f,
+            LoaderSelection::Fabric {
+                loader_version: "0.16.10".into()
+            }
+        );
+
+        let fg: LoaderSelection =
+            serde_json::from_str(r#"{"type":"forge","forgeVersion":"47.3.0"}"#).unwrap();
+        assert_eq!(
+            fg,
+            LoaderSelection::Forge {
+                forge_version: "47.3.0".into()
+            }
+        );
+
+        let nf: LoaderSelection =
+            serde_json::from_str(r#"{"type":"neoforge","neoforgeVersion":"21.4.1"}"#).unwrap();
+        assert_eq!(
+            nf,
+            LoaderSelection::NeoForge {
+                neoforge_version: "21.4.1".into()
+            }
+        );
     }
 }

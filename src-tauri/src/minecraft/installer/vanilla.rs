@@ -294,8 +294,10 @@ pub async fn ensure_vanilla_installed(
     for url in candidates {
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
-                version_json = Some(resp.json().await?);
-                break;
+                if let Ok(parsed) = resp.json::<VersionJson>().await {
+                    version_json = Some(parsed);
+                    break;
+                }
             }
         }
     }

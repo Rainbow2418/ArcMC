@@ -141,6 +141,50 @@ pub async fn authenticate(
     })
 }
 
+pub async fn bind_profile(
+    client: &reqwest::Client,
+    api_root: &str,
+    tokens: &YggdrasilTokens,
+    profile: &YggdrasilProfile,
+) -> Result<YggdrasilTokens, LauncherError> {
+    let base = api_root.trim_end_matches('/');
+    let resp = client
+        .post(format!("{base}/authserver/refresh"))
+        .json(&serde_json::json!({
+            "accessToken": tokens.access_token,
+            "clientToken": tokens.client_token,
+            "selectedProfile": {
+                "id": profile.id,
+                "name": profile.name,
+            },
+            "requestUser": false
+        }))
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(LauncherError::Auth(format!(
+            "绑定外置角色失败 (HTTP {status}): {text}"
+        )));
+    }
+    let val: serde_json::Value = resp.json().await?;
+    let access_token = val
+        .get("accessToken")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| LauncherError::Auth("绑定角色响应缺少 accessToken".into()))?
+        .to_string();
+    let client_token = val
+        .get("clientToken")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&tokens.client_token)
+        .to_string();
+    Ok(YggdrasilTokens {
+        access_token,
+        client_token,
+    })
+}
+
 pub async fn ensure_valid_session(
     client: &reqwest::Client,
     api_root: &str,
@@ -253,7 +297,9 @@ pub async fn ensure_authlib_injector_jar(
     for url in dl_candidates {
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
-                let bytes = resp.bytes().await?;
+                let Ok(bytes) = resp.bytes().await else {
+                    continue;
+                };
                 if let Some(ref expected) = expected_sha256 {
                     let actual = hex::encode(Sha256::digest(&bytes));
                     if !actual.eq_ignore_ascii_case(expected) {
@@ -262,9 +308,6 @@ pub async fn ensure_authlib_injector_jar(
                 }
                 let tmp = jar_path.with_extension("jar.part");
                 std::fs::write(&tmp, &bytes)?;
-                if jar_path.exists() {
-                    let _ = std::fs::remove_file(&jar_path);
-                }
                 std::fs::rename(&tmp, &jar_path)?;
                 return Ok(jar_path);
             }
@@ -369,5 +412,36 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(refreshed.access_token, "ygg-tok-refreshed");
+    }
+
+    #[tokio::test]
+    async fn yggdrasil_bind_profile_calls_refresh_with_selected_profile() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/authserver/refresh"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "accessToken": "bound-tok",
+                "clientToken": "cli-1",
+                "selectedProfile": { "id": "22222222222222222222222222222222", "name": "Bob" }
+            })))
+            .mount(&server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let bound = bind_profile(
+            &client,
+            &server.uri(),
+            &YggdrasilTokens {
+                access_token: "unbound-tok".into(),
+                client_token: "cli-1".into(),
+            },
+            &YggdrasilProfile {
+                id: "22222222222222222222222222222222".into(),
+                name: "Bob".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(bound.access_token, "bound-tok");
     }
 }

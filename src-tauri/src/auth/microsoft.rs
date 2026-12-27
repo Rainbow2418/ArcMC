@@ -203,6 +203,56 @@ pub async fn poll_device_code_and_login(
     }
 }
 
+pub async fn accept_oauth_callback(
+    listener: &TcpListener,
+    callback_path: &str,
+    expected_state: &str,
+) -> Result<String, LauncherError> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(LauncherError::Auth("等待浏览器登录回调超时（180 秒）".into()));
+        }
+        let (mut socket, _) = tokio::time::timeout(remaining, listener.accept())
+            .await
+            .map_err(|_| LauncherError::Auth("等待浏览器登录回调超时（180 秒）".into()))??;
+
+        let mut buf = vec![0u8; 8192];
+        let n = match tokio::time::timeout(Duration::from_secs(5), socket.read(&mut buf)).await {
+            Ok(Ok(n)) if n > 0 => n,
+            _ => continue,
+        };
+        let request_text = String::from_utf8_lossy(&buf[..n]);
+        let first_line = request_text.lines().next().unwrap_or("");
+        let target = first_line.split_whitespace().nth(1).unwrap_or("");
+        let req_path = target.split('?').next().unwrap_or("");
+
+        if req_path != callback_path {
+            let not_found =
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = socket.write_all(not_found.as_bytes()).await;
+            let _ = socket.shutdown().await;
+            continue;
+        }
+
+        let code_res = parse_oauth_callback_query(first_line, expected_state);
+        let html = if code_res.is_ok() {
+            "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>登录授权已接收</h2><p>你可以关闭此标签页并返回 MC 启动器。</p></body></html>"
+        } else {
+            "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>登录授权失败</h2><p>请返回 MC 启动器查看具体错误信息。</p></body></html>"
+        };
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            html.len(),
+            html
+        );
+        let _ = socket.write_all(response.as_bytes()).await;
+        let _ = socket.shutdown().await;
+        return code_res;
+    }
+}
+
 pub async fn login_with_auth_code_pkce<F>(
     client: &reqwest::Client,
     client_id: &str,
@@ -223,6 +273,7 @@ where
         .map_err(|e| LauncherError::InvalidInput(format!("Redirect URI 无效: {e}")))?;
     let host = parsed_redirect.host_str().unwrap_or("127.0.0.1");
     let port = parsed_redirect.port().unwrap_or(25566);
+    let callback_path = parsed_redirect.path().to_string();
 
     let listener = TcpListener::bind((host, port))
         .await
@@ -255,30 +306,7 @@ where
 
     open_url(auth_url.as_str())?;
 
-    let (mut socket, _) = tokio::time::timeout(Duration::from_secs(180), listener.accept())
-        .await
-        .map_err(|_| LauncherError::Auth("等待浏览器登录回调超时（180 秒）".into()))??;
-
-    let mut buf = vec![0u8; 8192];
-    let n = socket.read(&mut buf).await?;
-    let request_text = String::from_utf8_lossy(&buf[..n]);
-    let first_line = request_text.lines().next().unwrap_or("");
-
-    let code_res = parse_oauth_callback_query(first_line, &state);
-    let html = if code_res.is_ok() {
-        "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>登录授权已接收</h2><p>你可以关闭此标签页并返回 MC 启动器。</p></body></html>"
-    } else {
-        "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>登录授权失败</h2><p>请返回 MC 启动器查看具体错误信息。</p></body></html>"
-    };
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        html.len(),
-        html
-    );
-    let _ = socket.write_all(response.as_bytes()).await;
-    let _ = socket.shutdown().await;
-
-    let code = code_res?;
+    let code = accept_oauth_callback(&listener, &callback_path, &state).await?;
     let token_resp = client
         .post(&ep.token_url)
         .form(&[
@@ -599,5 +627,35 @@ mod tests {
             "expected123"
         )
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn loopback_ignores_favicon_and_accepts_subsequent_callback() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let client_task = tokio::spawn(async move {
+            let mut s1 = tokio::net::TcpStream::connect(addr).await.unwrap();
+            s1.write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .await
+                .unwrap();
+            let mut resp1 = [0u8; 64];
+            let _ = s1.read(&mut resp1).await;
+
+            let mut s2 = tokio::net::TcpStream::connect(addr).await.unwrap();
+            s2.write_all(
+                b"GET /callback?code=OK_CODE&state=st99 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            )
+            .await
+            .unwrap();
+            let mut resp2 = [0u8; 128];
+            let _ = s2.read(&mut resp2).await;
+        });
+
+        let code = accept_oauth_callback(&listener, "/callback", "st99")
+            .await
+            .unwrap();
+        client_task.await.unwrap();
+        assert_eq!(code, "OK_CODE");
     }
 }

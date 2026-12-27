@@ -49,7 +49,17 @@ impl ConfigManager {
         let config_path = data_dir.join("config.json");
         let config = if config_path.exists() {
             let content = std::fs::read_to_string(&config_path)?;
-            serde_json::from_str(&content).unwrap_or_default()
+            match serde_json::from_str(&content) {
+                Ok(cfg) => cfg,
+                Err(err) => {
+                    let backup = config_path.with_extension("json.bak");
+                    let _ = std::fs::copy(&config_path, &backup);
+                    return Err(LauncherError::InvalidInput(format!(
+                        "配置文件 config.json 解析失败（已自动备份到 {}）: {err}",
+                        backup.display()
+                    )));
+                }
+            }
         } else {
             AppConfig::default()
         };
@@ -68,9 +78,6 @@ impl ConfigManager {
         let json = serde_json::to_vec_pretty(&cfg)?;
         let tmp = self.config_path.with_extension("json.tmp");
         std::fs::write(&tmp, json)?;
-        if self.config_path.exists() {
-            let _ = std::fs::remove_file(&self.config_path);
-        }
         std::fs::rename(&tmp, &self.config_path)?;
         self.config = cfg;
         Ok(())
@@ -117,5 +124,14 @@ mod tests {
         assert_eq!(compute_recommended_max_mb(16384, 10000), 4096);
         assert_eq!(compute_recommended_max_mb(4096, 1500), 1024);
         assert_eq!(compute_recommended_max_mb(32768, 24000), 6144);
+    }
+
+    #[test]
+    fn corrupt_config_json_is_backed_up_and_returns_error() {
+        let dir = tempdir().unwrap();
+        std::fs::write(dir.path().join("config.json"), "{ invalid json").unwrap();
+        let res = ConfigManager::load(dir.path().to_path_buf());
+        assert!(res.is_err());
+        assert!(dir.path().join("config.json.bak").exists());
     }
 }

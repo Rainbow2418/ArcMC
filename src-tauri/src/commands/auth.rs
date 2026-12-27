@@ -3,7 +3,7 @@ use crate::auth::microsoft::{
 };
 use crate::auth::offline::create_offline_account;
 use crate::auth::yggdrasil::{
-    authenticate, discover_api_root, format_uuid_hyphenated, YggdrasilAuthResult,
+    authenticate, bind_profile, discover_api_root, format_uuid_hyphenated, YggdrasilAuthResult,
     YggdrasilDiscovery, YggdrasilProfile,
 };
 use crate::commands::AppState;
@@ -61,7 +61,7 @@ pub async fn authenticate_yggdrasil(
 }
 
 #[tauri::command]
-pub fn save_yggdrasil_account(
+pub async fn save_yggdrasil_account(
     state: State<'_, AppState>,
     api_root: String,
     server_name: String,
@@ -69,13 +69,33 @@ pub fn save_yggdrasil_account(
     profile: YggdrasilProfile,
     access_token: String,
     client_token: String,
+    needs_profile_bind: Option<bool>,
 ) -> Result<AppConfig, LauncherError> {
+    let clean_api = api_root.trim_end_matches('/').to_string();
+    let tokens = if needs_profile_bind.unwrap_or(false) {
+        bind_profile(
+            &state.client,
+            &clean_api,
+            &YggdrasilTokens {
+                access_token,
+                client_token,
+            },
+            &profile,
+        )
+        .await?
+    } else {
+        YggdrasilTokens {
+            access_token,
+            client_token,
+        }
+    };
+
     let uuid = format_uuid_hyphenated(&profile.id);
-    let account_id = format!("yggdrasil:{}:{}", api_root.trim_end_matches('/'), uuid);
+    let account_id = format!("yggdrasil:{}:{}", clean_api, uuid);
 
     if let Some(b64) = prefetched_base64 {
         if let Ok(mut map) = state.yggdrasil_prefetched.lock() {
-            map.insert(api_root.trim_end_matches('/').to_string(), b64);
+            map.insert(clean_api.clone(), b64);
         }
     }
 
@@ -84,13 +104,7 @@ pub fn save_yggdrasil_account(
             .secrets
             .lock()
             .map_err(|_| LauncherError::Internal("凭据锁异常".into()))?;
-        secrets.set(
-            account_id.clone(),
-            AccountSecret::Yggdrasil(YggdrasilTokens {
-                access_token,
-                client_token,
-            }),
-        )?;
+        secrets.set(account_id.clone(), AccountSecret::Yggdrasil(tokens))?;
     }
 
     let account = AccountMeta {
@@ -99,7 +113,7 @@ pub fn save_yggdrasil_account(
         username: profile.name,
         uuid,
         avatar_url: None,
-        yggdrasil_api_url: Some(api_root.trim_end_matches('/').to_string()),
+        yggdrasil_api_url: Some(clean_api),
         yggdrasil_server_name: Some(server_name),
     };
 

@@ -12,6 +12,7 @@ import type {
   InstanceOverride,
   JavaInstallation,
   JavaMatchResult,
+  LaunchResponse,
   LoaderSelection,
   LoaderVersionOption,
   LocalVersionSummary,
@@ -48,6 +49,8 @@ export function wallpaperAssetUrl(filePath?: string | null): string | null {
 export const api = {
   getConfig: () => invoke<AppConfig>('get_config'),
   saveConfig: (config: AppConfig) => invoke<AppConfig>('save_config', { config }),
+  setSelectedVersion: (versionId: string | null) =>
+    invoke<AppConfig>('set_selected_version', { versionId }),
   getHostMemory: () => invoke<HostMemoryInfo>('get_host_memory'),
   openPathInExplorer: (path: string) => invoke<void>('open_path_in_explorer', { path }),
 
@@ -62,6 +65,7 @@ export const api = {
     profile: YggdrasilProfile;
     accessToken: string;
     clientToken: string;
+    needsProfileBind?: boolean;
   }) => invoke<AppConfig>('save_yggdrasil_account', params),
   startMicrosoftDeviceCode: () => invoke<DeviceCodePrompt>('start_microsoft_device_code'),
   completeMicrosoftDeviceCode: (prompt: DeviceCodePrompt) =>
@@ -90,7 +94,7 @@ export const api = {
   saveInstanceOverride: (versionId: string, overrideCfg: InstanceOverride) =>
     invoke<AppConfig>('save_instance_override', { versionId, overrideCfg }),
 
-  launchGame: (versionId: string) => invoke<RunningInstanceInfo>('launch_game', { versionId }),
+  launchGame: (versionId: string) => invoke<LaunchResponse>('launch_game', { versionId }),
   killGameInstance: (instanceId: string) => invoke<void>('kill_game_instance', { instanceId }),
   listRunningGames: () => invoke<RunningInstanceInfo[]>('list_running_games'),
 

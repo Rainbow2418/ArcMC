@@ -26,7 +26,9 @@ export function InstancesPage() {
 
   const [editingVer, setEditingVer] = useState<LocalVersionSummary | null>(null);
   const [draft, setDraft] = useState<InstanceOverride>({ isolation: 'inherit' });
+  const [deletingVer, setDeletingVer] = useState<LocalVersionSummary | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
   const openSettings = (v: LocalVersionSummary) => {
     const existing = config.instanceOverrides[v.id] ?? { isolation: 'inherit' };
@@ -63,11 +65,35 @@ export function InstancesPage() {
     }
   };
 
-  const handleDeleteVersion = async (v: LocalVersionSummary) => {
+  const requestDeleteVersion = (v: LocalVersionSummary) => {
+    setDeletingVer(v);
+    const dlg = deleteDialogRef.current;
+    if (dlg) {
+      if (typeof dlg.showModal === 'function') {
+        if (!dlg.open) dlg.showModal();
+      } else {
+        dlg.setAttribute('open', '');
+      }
+    }
+  };
+
+  const closeDeleteDialog = () => {
+    const dlg = deleteDialogRef.current;
+    if (dlg) {
+      if (typeof dlg.close === 'function' && dlg.open) dlg.close();
+      else dlg.removeAttribute('open');
+    }
+    setDeletingVer(null);
+  };
+
+  const confirmDeleteVersion = async () => {
+    if (!deletingVer) return;
+    const target = deletingVer;
+    closeDeleteDialog();
     try {
-      await api.deleteLocalVersion(v.id);
+      await api.deleteLocalVersion(target.id);
       await refreshLocalVersions();
-      pushToast('info', `已删除版本 ${v.id}`);
+      pushToast('info', `已删除版本 ${target.id}`);
     } catch (e) {
       pushToast('error', formatError(e));
     }
@@ -85,7 +111,18 @@ export function InstancesPage() {
       ? `${config.minecraftDir}\\versions\\${id}`
       : config.minecraftDir;
 
-  const hasExactJava = (major: number) => javas.some((j) => j.majorVersion === major);
+  const hasMatchedJava = (v: LocalVersionSummary) => {
+    const instJava = config.instanceOverrides[v.id]?.javaPath;
+    if (instJava) {
+      const found = javas.find((j) => j.path === instJava);
+      return found ? found.majorVersion === v.requiredJavaMajor : true;
+    }
+    if (!config.java.autoSelect && config.java.customJavaPath) {
+      const found = javas.find((j) => j.path === config.java.customJavaPath);
+      return found ? found.majorVersion === v.requiredJavaMajor : true;
+    }
+    return javas.some((j) => j.is64bit && j.majorVersion === v.requiredJavaMajor);
+  };
 
   return (
     <div className="flex flex-col gap-5 pb-10">
@@ -133,7 +170,7 @@ export function InstancesPage() {
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {localVersions.map((v) => {
             const isolated = effectiveIsolation(v.id);
-            const javaMatch = hasExactJava(v.requiredJavaMajor);
+            const javaMatch = hasMatchedJava(v);
             const gameDir = getGameDir(v.id);
 
             return (
@@ -212,7 +249,7 @@ export function InstancesPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDeleteVersion(v)}
+                    onClick={() => requestDeleteVersion(v)}
                     className="ml-auto flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-rose-500/20 hover:text-rose-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -250,7 +287,7 @@ export function InstancesPage() {
                   onChange={(e) =>
                     setDraft({ ...draft, isolation: e.target.value as IsolationMode })
                   }
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[#0f172a] px-3 py-2 text-[var(--text-primary)] outline-none"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-[var(--text-primary)] outline-none"
                 >
                   <option value="inherit">
                     跟随全局设置（当前全局：{config.versionIsolation ? '开启隔离' : '共享目录'}）
@@ -269,7 +306,7 @@ export function InstancesPage() {
                   onChange={(e) =>
                     setDraft({ ...draft, javaPath: e.target.value || null })
                   }
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[#0f172a] px-3 py-2 text-[var(--text-primary)] outline-none"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-[var(--text-primary)] outline-none"
                 >
                   <option value="">跟随全局设置</option>
                   {javas.map((j) => (
@@ -351,6 +388,42 @@ export function InstancesPage() {
                 className="btn-accent rounded-xl px-5 py-2 text-xs font-semibold"
               >
                 保存设置
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+      {/* Confirm Delete Dialog */}
+      <dialog ref={deleteDialogRef} aria-labelledby="delete-version-title">
+        {deletingVer && (
+          <div className="glass-panel rounded-2xl p-6 shadow-2xl">
+            <h1 id="delete-version-title" className="text-lg font-bold text-rose-400">
+              确认删除版本 {deletingVer.id}？
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+              此操作将永久删除目录{' '}
+              <span className="font-mono text-[var(--text-primary)]">
+                {config.minecraftDir}\versions\{deletingVer.id}
+              </span>
+              {effectiveIsolation(deletingVer.id)
+                ? '，包括该版本独立隔离的存档（saves）、Mod（mods）与配置文件，无法撤销。'
+                : ' 下的版本核心文件，无法撤销。'}
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={closeDeleteDialog}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteVersion}
+                className="rounded-xl bg-rose-500 px-5 py-2 text-xs font-semibold text-white hover:bg-rose-600"
+              >
+                确认永久删除
               </button>
             </div>
           </div>

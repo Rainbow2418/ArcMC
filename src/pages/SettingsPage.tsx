@@ -442,7 +442,7 @@ export function SettingsPage() {
                   },
                 })
               }
-              className="rounded-xl border border-[var(--border-subtle)] bg-[#0f172a] px-3.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             >
               <option value="deviceCode">Device Code Flow（设备码登录，无需回调端口）</option>
               <option value="authCodePkce">Authorization Code + PKCE（浏览器本地回调）</option>
