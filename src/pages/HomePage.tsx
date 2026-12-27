@@ -59,23 +59,41 @@ export function HomePage() {
     ? hostMemory.recommendedMaxMb
     : config.memory.maxMb;
 
+  const effectiveIsolation = (() => {
+    if (!selectedVersion) return config.versionIsolation;
+    const mode = config.instanceOverrides[selectedVersion.id]?.isolation ?? 'inherit';
+    if (mode === 'isolated') return true;
+    if (mode === 'shared') return false;
+    return config.versionIsolation;
+  })();
+
   const canLaunch = Boolean(activeAccount && selectedVersionId);
 
   return (
     <div className="flex h-full flex-col justify-between gap-6 pb-4">
-      {/* Hero Banner */}
+      {/* Instance Overview Banner */}
       <section className="glass-card relative overflow-hidden rounded-3xl p-8">
         <div
           className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full opacity-25 blur-3xl"
           style={{ background: 'var(--accent)' }}
         />
-        <div className="relative z-10 flex flex-col gap-3">
-          <div className="inline-flex w-fit items-center gap-2 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
-            轻量极速 · Rust + Tauri v2
+        <div className="relative z-10 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-3xl font-extrabold tracking-tight">
+              {selectedVersion ? selectedVersion.id : 'Minecraft 启动台'}
+            </h1>
+            {selectedVersion && (
+              <span className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold uppercase text-[var(--accent)]">
+                {selectedVersion.loaderKind}
+              </span>
+            )}
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight">准备好进入方块世界了吗？</h1>
-          <p className="max-w-xl text-sm text-[var(--text-secondary)]">
-            支持正版、离线与第三方外置登录，一键安装原版 / Fabric / Forge / NeoForge，并自动隔离存档与匹配本机 Java。
+          <p className="text-sm text-[var(--text-secondary)]">
+            {selectedVersion
+              ? `MC ${selectedVersion.mcVersion} · 需 Java ${selectedVersion.requiredJavaMajor} · ${
+                  effectiveIsolation ? '独立隔离目录' : '共享游戏目录'
+                }`
+              : '尚未安装本地版本，可在「版本下载」获取或前往「版本管理」导入整合包。'}
           </p>
 
           <div className="mt-3 flex flex-wrap gap-3 text-xs">
@@ -93,7 +111,7 @@ export function HomePage() {
             </div>
             <div className="glass-elevated flex items-center gap-2 rounded-xl px-3.5 py-2">
               <Layers className="h-4 w-4 text-[var(--accent)]" />
-              <span>版本隔离：{config.versionIsolation ? '全局开启' : '共享目录'}</span>
+              <span>版本隔离：{effectiveIsolation ? '独立隔离' : '共享目录'}</span>
             </div>
           </div>
         </div>
