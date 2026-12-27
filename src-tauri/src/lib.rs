@@ -3,6 +3,7 @@ pub mod config;
 pub mod download;
 pub mod error;
 pub mod java;
+pub mod minecraft;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
