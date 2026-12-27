@@ -231,8 +231,8 @@ export function AccountsPage() {
                       ? 'Device Code（设备码登录）'
                       : 'Authorization Code + PKCE（浏览器本地回调）'}
                   </div>
-                  <div className="mt-1 font-mono text-[11px] text-[var(--text-secondary)]">
-                    Client ID: {config.microsoft.clientId}
+                  <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                    点击右侧按钮在浏览器中安全登录你的微软正版账号
                   </div>
                 </div>
                 <button

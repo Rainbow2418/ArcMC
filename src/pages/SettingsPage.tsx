@@ -1,6 +1,8 @@
 import {
   Cpu,
   ExternalLink,
+  Eye,
+  EyeOff,
   FolderOpen,
   HardDrive,
   KeyRound,
@@ -46,6 +48,7 @@ export function SettingsPage() {
 
   const [hasCfKey, setHasCfKey] = useState(false);
   const [cfKeyInput, setCfKeyInput] = useState('');
+  const [showClientId, setShowClientId] = useState(false);
   const [envText, setEnvText] = useState(() => formatEnvLines(config.launch?.customEnv ?? {}));
   const envFocusedRef = useRef(false);
 
@@ -491,18 +494,28 @@ export function SettingsPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-1.5 text-xs">
             <span className="font-medium">Azure 应用 Client ID</span>
-            <input
-              type="text"
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              value={config.microsoft.clientId}
-              onChange={(e) =>
-                updateConfig({
-                  ...config,
-                  microsoft: { ...config.microsoft, clientId: e.target.value.trim() },
-                })
-              }
-              className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
-            />
+            <div className="relative flex items-center">
+              <input
+                type={showClientId ? 'text' : 'password'}
+                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                value={config.microsoft.clientId}
+                onChange={(e) =>
+                  updateConfig({
+                    ...config,
+                    microsoft: { ...config.microsoft, clientId: e.target.value.trim() },
+                  })
+                }
+                className="selectable w-full rounded-xl border border-[var(--border-subtle)] bg-black/15 py-2 pl-3.5 pr-9 font-mono text-xs outline-none focus:border-[var(--accent)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowClientId((v) => !v)}
+                aria-label={showClientId ? '隐藏 Client ID' : '显示 Client ID'}
+                className="absolute right-2 rounded-md p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                {showClientId ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </label>
 
           <label className="flex flex-col gap-1.5 text-xs">
