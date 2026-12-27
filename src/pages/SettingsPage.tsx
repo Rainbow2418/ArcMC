@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, formatError, isTauriRuntime } from '../api/tauri';
+import { MemoryRangeSlider } from '../components/MemoryRangeSlider';
 import { useAppStore } from '../store/appStore';
 import type { DownloadSource, MicrosoftOAuthMode, PostLaunchAction } from '../types/launcher';
 
@@ -319,52 +320,25 @@ export function SettingsPage() {
         </label>
 
         {!config.memory.autoAllocate && (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <label className="flex flex-col gap-2 text-xs">
-              <div className="flex justify-between">
-                <span className="font-medium">最小堆内存 (-Xms)</span>
-                <span className="font-mono">{config.memory.minMb} MB</span>
-              </div>
-              <input
-                type="range"
-                min={512}
-                max={config.memory.maxMb}
-                step={256}
-                value={config.memory.minMb}
-                onChange={(e) =>
-                  updateConfig({
-                    ...config,
-                    memory: { ...config.memory, minMb: Number(e.target.value) },
-                  })
-                }
-              />
-            </label>
-
-            <label className="flex flex-col gap-2 text-xs">
-              <div className="flex justify-between">
-                <span className="font-medium">最大堆内存 (-Xmx)</span>
-                <span className="font-mono">{config.memory.maxMb} MB</span>
-              </div>
-              <input
-                type="range"
-                min={1024}
-                max={maxSelectableRam}
-                step={256}
-                value={config.memory.maxMb}
-                onChange={(e) => {
-                  const maxMb = Number(e.target.value);
-                  updateConfig({
-                    ...config,
-                    memory: {
-                      ...config.memory,
-                      maxMb,
-                      minMb: Math.min(config.memory.minMb, maxMb),
-                    },
-                  });
-                }}
-              />
-            </label>
-          </div>
+          <MemoryRangeSlider
+            minLimit={512}
+            minMaxLimit={1024}
+            maxLimit={maxSelectableRam}
+            step={256}
+            minMb={config.memory.minMb}
+            maxMb={config.memory.maxMb}
+            recommendedMaxMb={hostMemory.recommendedMaxMb}
+            onChange={(minMb, maxMb) =>
+              updateConfig({
+                ...config,
+                memory: {
+                  ...config.memory,
+                  minMb,
+                  maxMb,
+                },
+              })
+            }
+          />
         )}
 
         <label className="flex flex-col gap-1.5 text-xs">

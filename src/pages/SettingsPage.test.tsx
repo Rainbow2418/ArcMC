@@ -90,4 +90,33 @@ describe('SettingsPage customEnv textarea editing', () => {
     fireEvent.blur(textarea);
     expect(latestConfig.launch.customEnv).toEqual({ FOO: '1', BAR: '2' });
   });
+
+  it('adjusts min and max heap memory on a unified dual-thumb slider without crossing', () => {
+    render(<SettingsPage />);
+
+    // Disable autoAllocate to reveal the dual-thumb memory slider
+    const autoCheckbox = screen.getByLabelText(/自动分配内存/i);
+    fireEvent.click(autoCheckbox);
+
+    const minSlider = screen.getByLabelText('最小堆内存 (-Xms)') as HTMLInputElement;
+    const maxSlider = screen.getByLabelText('最大堆内存 (-Xmx)') as HTMLInputElement;
+
+    // Dragging min beyond max (4096) clamps to max
+    fireEvent.change(minSlider, { target: { value: '6144' } });
+    expect(latestConfig.memory.minMb).toBe(4096);
+    expect(latestConfig.memory.maxMb).toBe(4096);
+
+    // Dragging min to 2048 works normally
+    fireEvent.change(minSlider, { target: { value: '2048' } });
+    expect(latestConfig.memory.minMb).toBe(2048);
+
+    // Dragging max below min (2048) clamps to min
+    fireEvent.change(maxSlider, { target: { value: '1024' } });
+    expect(latestConfig.memory.maxMb).toBe(2048);
+
+    // Dragging max up to 6144 works normally
+    fireEvent.change(maxSlider, { target: { value: '6144' } });
+    expect(latestConfig.memory.maxMb).toBe(6144);
+    expect(latestConfig.memory.minMb).toBe(2048);
+  });
 });
