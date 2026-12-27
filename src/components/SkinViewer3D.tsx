@@ -111,6 +111,11 @@ export function SkinViewer3D({
           model: slim ? 'slim' : 'default',
         });
         viewer.zoom = compact ? 0.85 : 0.82;
+        viewer.globalLight.intensity = 2.6;
+        viewer.cameraLight.intensity = 0.8;
+        viewer.camera.position.set(16, 6, 36);
+        viewer.adjustCameraDistance();
+        viewer.controls.update();
         if (profile?.capeDataUrl && showCape) {
           await viewer.loadCape(profile.capeDataUrl);
         } else {

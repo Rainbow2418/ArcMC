@@ -186,9 +186,9 @@ export function AccountsPage() {
       </div>
 
       {/* Two-Column Stage + Switcher/Add Layout */}
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
         {/* Left: 3D Character Stage */}
-        <section className="glass-card flex flex-col items-center gap-3 rounded-2xl p-5 text-center xl:sticky xl:top-0">
+        <section className="glass-card flex flex-col items-center gap-3 rounded-2xl p-5 text-center lg:sticky lg:top-0">
           <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             当前角色预览
           </div>
