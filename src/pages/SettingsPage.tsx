@@ -267,6 +267,21 @@ export function SettingsPage() {
                 </label>
               ))}
             </div>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3.5">
+              <div>
+                <div className="text-sm font-medium">关闭窗口时最小化到系统托盘</div>
+                <div className="text-xs text-[var(--text-secondary)]">
+                  开启后点击右上角关闭按钮将隐藏到 Windows 系统托盘，可在托盘右键菜单中选择退出 ArcMC
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(config.minimizeToTray)}
+                onChange={(e) => updateConfig({ ...config, minimizeToTray: e.target.checked })}
+                className="h-4 w-4 cursor-pointer"
+              />
+            </label>
           </section>
         </div>
       )}
@@ -844,6 +859,21 @@ export function SettingsPage() {
                 </button>
               )}
             </div>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3.5">
+              <div>
+                <div className="text-sm font-medium">关闭窗口时最小化到系统托盘</div>
+                <div className="text-xs text-[var(--text-secondary)]">
+                  开启后点击右上角关闭按钮将隐藏到 Windows 系统托盘，可在托盘右键菜单中选择退出 ArcMC
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(config.minimizeToTray)}
+                onChange={(e) => updateConfig({ ...config, minimizeToTray: e.target.checked })}
+                className="h-4 w-4 cursor-pointer"
+              />
+            </label>
           </section>
         </div>
       )}

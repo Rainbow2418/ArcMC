@@ -1,6 +1,6 @@
 use crate::auth::microsoft::refresh_session;
 use crate::auth::yggdrasil::{discover_api_root, ensure_authlib_injector_jar, ensure_valid_session};
-use crate::commands::AppState;
+use crate::commands::{AppState, StartupLaunchRequest};
 use crate::config::models::{
     merge_launch_options, AccountKind, InstanceOverride, PostLaunchAction,
 };
@@ -459,6 +459,15 @@ pub fn kill_game_instance(
 #[tauri::command]
 pub fn list_running_games(state: State<'_, AppState>) -> Vec<RunningInstanceInfo> {
     state.processes.list_running()
+}
+
+#[tauri::command]
+pub fn take_pending_startup_launch(state: State<'_, AppState>) -> Option<StartupLaunchRequest> {
+    state
+        .pending_startup_launch
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
 }
 
 #[tauri::command]

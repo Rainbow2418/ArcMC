@@ -269,3 +269,91 @@ pub fn save_instance_override(
     cfg_mgr.save(cfg.clone())?;
     Ok(cfg)
 }
+
+pub fn build_shortcut_args(version_id: &str, server_address: Option<&str>) -> String {
+    let mut args = format!("--launch \"{}\"", version_id.replace('"', ""));
+    if let Some(addr) = server_address.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push_str(&format!(" --server \"{}\"", addr.replace('"', "")));
+    }
+    args
+}
+
+#[tauri::command]
+pub fn create_instance_shortcut(
+    version_id: String,
+    server_address: Option<String>,
+) -> Result<String, LauncherError> {
+    validate_version_id(&version_id)?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let exe_path = std::env::current_exe()
+            .map_err(|e| LauncherError::Internal(format!("无法定位启动器可执行文件: {e}")))?;
+        let workdir = exe_path
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let target_str = exe_path.to_string_lossy().to_string();
+        let lnk_name = format!("ArcMC - {version_id}.lnk");
+        let args = build_shortcut_args(&version_id, server_address.as_deref());
+        let desc = format!("使用 ArcMC 直接启动 {version_id}");
+
+        let ps_script = r#"
+$desktop = [Environment]::GetFolderPath('Desktop')
+$lnkPath = Join-Path $desktop $env:ARCMC_LNK_NAME
+$ws = New-Object -ComObject WScript.Shell
+$sc = $ws.CreateShortcut($lnkPath)
+$sc.TargetPath = $env:ARCMC_LNK_TARGET
+$sc.Arguments = $env:ARCMC_LNK_ARGS
+$sc.WorkingDirectory = $env:ARCMC_LNK_WORKDIR
+$sc.Description = $env:ARCMC_LNK_DESC
+$sc.IconLocation = "$env:ARCMC_LNK_TARGET,0"
+$sc.Save()
+Write-Output $lnkPath
+"#;
+
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script])
+            .env("ARCMC_LNK_NAME", lnk_name)
+            .env("ARCMC_LNK_TARGET", target_str)
+            .env("ARCMC_LNK_ARGS", args)
+            .env("ARCMC_LNK_WORKDIR", workdir)
+            .env("ARCMC_LNK_DESC", desc)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| LauncherError::Internal(format!("创建桌面快捷方式失败: {e}")))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(LauncherError::Internal(format!(
+                "创建桌面快捷方式失败: {stderr}"
+            )));
+        }
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        Ok(path)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = server_address;
+        Err(LauncherError::Internal("桌面快捷方式仅支持 Windows".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_shortcut_args_formats_launch_and_optional_server() {
+        assert_eq!(
+            build_shortcut_args("1.21.4-Fabric", None),
+            "--launch \"1.21.4-Fabric\""
+        );
+        assert_eq!(
+            build_shortcut_args("1.20.1", Some("play.example.com:25565")),
+            "--launch \"1.20.1\" --server \"play.example.com:25565\""
+        );
+    }
+}

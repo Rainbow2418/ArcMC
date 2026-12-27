@@ -453,6 +453,21 @@ export function InstancesPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={async () => {
+                      try {
+                        const path = await api.createInstanceShortcut(v.id);
+                        pushToast('success', `已创建桌面快捷方式：${path}`);
+                      } catch (e) {
+                        pushToast('error', formatError(e));
+                      }
+                    }}
+                    className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    桌面快捷方式
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => requestDeleteVersion(v)}
                     className="ml-auto flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-rose-500/20 hover:text-rose-400"
                   >

@@ -12,7 +12,9 @@ pub mod multiplayer;
 pub mod server;
 
 use crate::commands::AppState;
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -52,6 +54,63 @@ pub fn run() {
                     });
                 }
             }
+
+            let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let console_item =
+                MenuItem::with_id(app, "console", "打开实时日志", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 ArcMC", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &console_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                .menu(&tray_menu)
+                .tooltip("ArcMC")
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "console" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                        let _ = app.emit("tray://open-console", ());
+                    }
+                    "quit" => {
+                        app.state::<AppState>().multiplayer.shutdown();
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                    | TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                });
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            let _ = tray_builder.build(app)?;
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -83,9 +142,11 @@ pub fn run() {
             commands::versions::cancel_download_task,
             commands::versions::delete_local_version,
             commands::versions::save_instance_override,
+            commands::versions::create_instance_shortcut,
             commands::launch::launch_game,
             commands::launch::kill_game_instance,
             commands::launch::list_running_games,
+            commands::launch::take_pending_startup_launch,
             commands::launch::analyze_latest_crash,
             commands::theme::import_theme_wallpaper,
             commands::theme::clear_theme_wallpaper,

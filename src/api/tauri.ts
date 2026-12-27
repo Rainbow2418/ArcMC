@@ -34,6 +34,7 @@ import type {
   RunningInstanceInfo,
   SavedServer,
   ServerPingResult,
+  StartupLaunchRequest,
   VersionManifest,
   YggdrasilAuthResult,
   YggdrasilDiscovery,
@@ -117,6 +118,8 @@ export const api = {
   deleteLocalVersion: (versionId: string) => invoke<void>('delete_local_version', { versionId }),
   saveInstanceOverride: (versionId: string, overrideCfg: InstanceOverride) =>
     invoke<AppConfig>('save_instance_override', { versionId, overrideCfg }),
+  createInstanceShortcut: (versionId: string, serverAddress?: string | null) =>
+    invoke<string>('create_instance_shortcut', { versionId, serverAddress }),
 
   launchGame: (versionId: string, overrideServerAddress?: string | null) =>
     invoke<LaunchResponse>('launch_game', {
@@ -125,6 +128,8 @@ export const api = {
     }),
   killGameInstance: (instanceId: string) => invoke<void>('kill_game_instance', { instanceId }),
   listRunningGames: () => invoke<RunningInstanceInfo[]>('list_running_games'),
+  takePendingStartupLaunch: () =>
+    invoke<StartupLaunchRequest | null>('take_pending_startup_launch'),
   analyzeLatestCrash: (versionId: string) =>
     invoke<CrashAnalysis | null>('analyze_latest_crash', { versionId }),
 
@@ -298,4 +303,6 @@ export const api = {
     listen<GameLogEvent>('game://log', (e) => cb(e.payload)),
   onGameExit: (cb: (ev: GameExitEvent) => void): Promise<UnlistenFn> =>
     listen<GameExitEvent>('game://exit', (e) => cb(e.payload)),
+  onTrayOpenConsole: (cb: () => void): Promise<UnlistenFn> =>
+    listen('tray://open-console', () => cb()),
 };

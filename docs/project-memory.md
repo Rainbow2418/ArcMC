@@ -24,6 +24,8 @@
   10. **Mod 一键批量更新、实例游玩时长统计与 CI/Release 流水线**：内容管理检测更新后支持「一键更新全部」顺序批量升级；后端自动记录各实例的 `totalPlaySeconds`、`lastPlayedAt`、`launchCount` 至 `config.json` 并在首页与版本管理卡片展示；`.github/workflows/{ci,release}.yml` 提供 Windows 自动测试与 tag 触发的 Tauri 安装包构建发布。
   11. **在线整合包市场**：下载中心新增「整合包市场」标签，支持 Modrinth / CurseForge 整合包检索、MC 版本/加载器筛选、版本选择与 `install_remote_modpack` 一键下载创建隔离实例。
   12. **常用服务器卡片与实时 Ping**：纯 Rust 实现 Minecraft Server List Ping（TCP + VarInt + MOTD 清洗 + 延迟测量），首页展示常用服务器在线人数/延迟/图标并支持「一键进服」直连。
+  13. **3D 皮肤与披风预览**：集成 `skinview3d` 与后端 Mojang/Yggdrasil 皮肤纹理缓存（`%APPDATA%\mc-launcher\cache\skins`），在首页英雄卡与账号管理页实时渲染可拖拽旋转的 3D 角色与披风。
+  14. **Windows 系统托盘与桌面快捷方式**：启用 Tauri `tray-icon` 托盘菜单（显示主窗口、打开实时日志、退出）及关闭最小化到托盘选项；支持为单版本创建桌面 `.lnk` 快捷方式并通过 `--launch` 参数直启。
 
 ---
 

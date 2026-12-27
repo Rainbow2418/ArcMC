@@ -267,6 +267,8 @@ pub struct AppConfig {
     pub memory: MemorySettings,
     pub microsoft: MicrosoftSettings,
     pub post_launch: PostLaunchAction,
+    #[serde(default)]
+    pub minimize_to_tray: bool,
     pub theme: ThemeConfig,
     #[serde(default)]
     pub launch: LaunchOptions,
@@ -306,6 +308,7 @@ impl Default for AppConfig {
             memory: MemorySettings::default(),
             microsoft: MicrosoftSettings::default(),
             post_launch: PostLaunchAction::KeepOpen,
+            minimize_to_tray: false,
             theme: ThemeConfig::default(),
             launch: LaunchOptions::default(),
             multiplayer_custom_nodes: Vec::new(),

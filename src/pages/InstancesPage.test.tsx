@@ -28,11 +28,14 @@ const mockStartImportModpack = vi.fn().mockResolvedValue({
   manualFiles: [],
 });
 
+const mockCreateShortcut = vi.fn().mockResolvedValue('C:\\Users\\Demo\\Desktop\\ArcMC - 1.21.4-Fabric.lnk');
+
 vi.mock('../api/tauri', () => ({
   api: {
     deleteLocalVersion: (...args: unknown[]) => mockDelete(...args),
     openPathInExplorer: vi.fn(),
     saveInstanceOverride: (...args: unknown[]) => mockSaveOverride(...args),
+    createInstanceShortcut: (...args: unknown[]) => mockCreateShortcut(...args),
     pickModpackArchive: (...args: unknown[]) => mockPickModpack(...args),
     inspectModpack: (...args: unknown[]) => mockInspectModpack(...args),
     pickSaveMrpackPath: vi.fn().mockResolvedValue('C:\\out\\pack.mrpack'),
@@ -123,6 +126,16 @@ describe('InstancesPage workflows', () => {
           }),
         }),
       );
+    });
+  });
+
+  it('creates a Windows desktop shortcut for a local instance', async () => {
+    mockCreateShortcut.mockClear();
+    render(<InstancesPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /桌面快捷方式/i }));
+    await waitFor(() => {
+      expect(mockCreateShortcut).toHaveBeenCalledWith('1.21.4-Fabric');
     });
   });
 });

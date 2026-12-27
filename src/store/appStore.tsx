@@ -49,6 +49,7 @@ const FALLBACK_CONFIG: AppConfig = {
     redirectUri: 'http://127.0.0.1:25566/callback',
   },
   postLaunch: 'keepOpen',
+  minimizeToTray: false,
   theme: {
     presetId: 'midnight',
     mode: 'dark',
@@ -241,6 +242,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let unsubJavaAuto: (() => void) | undefined;
     let unsubLog: (() => void) | undefined;
     let unsubExit: (() => void) | undefined;
+    let unsubTrayConsole: (() => void) | undefined;
 
     (async () => {
       try {
@@ -255,6 +257,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setHostMemory(mem);
         setLocalVersions(versions);
         setRunningGames(running);
+        if (typeof api.takePendingStartupLaunch === 'function') {
+          api
+            .takePendingStartupLaunch()
+            .then((req) => {
+              if (!disposed && req?.versionId) {
+                launchVersion(req.versionId, req.serverAddress);
+              }
+            })
+            .catch(() => {});
+        }
       } catch (e) {
         if (!disposed) {
           pushToast('error', `初始化加载失败: ${formatError(e)}`);
@@ -376,6 +388,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         unsubJavaAuto = u4;
       }
+
+      if (typeof api.onTrayOpenConsole === 'function') {
+        const u5 = await api.onTrayOpenConsole(() => {
+          setConsoleDrawerOpen(true);
+        });
+        if (disposed) {
+          u5();
+          return;
+        }
+        unsubTrayConsole = u5;
+      }
     })();
 
     return () => {
@@ -384,6 +407,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubJavaAuto?.();
       unsubLog?.();
       unsubExit?.();
+      unsubTrayConsole?.();
     };
   }, [pushToast, refreshJavas, syncInstanceStatsFromBackend]);
 
@@ -597,6 +621,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (mpActiveRef.current && !allowCloseRef.current) {
           event.preventDefault();
           setCloseConfirmOpen(true);
+        } else if (configRef.current.minimizeToTray && !allowCloseRef.current) {
+          event.preventDefault();
+          getCurrentWindow().hide().catch(() => {});
         }
       })
       .then((fn) => {

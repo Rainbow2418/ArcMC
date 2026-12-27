@@ -130,6 +130,7 @@ export interface AppConfig {
   memory: MemorySettings;
   microsoft: MicrosoftSettings;
   postLaunch: PostLaunchAction;
+  minimizeToTray?: boolean;
   theme: ThemeConfig;
   launch: LaunchOptions;
   multiplayerCustomNodes?: string[];
@@ -255,6 +256,11 @@ export interface RunningInstanceInfo {
   versionId: string;
   accountName: string;
   pid: number;
+}
+
+export interface StartupLaunchRequest {
+  versionId: string;
+  serverAddress?: string | null;
 }
 
 export interface LaunchResponse {
