@@ -91,6 +91,25 @@ export interface InstanceStats {
   launchCount: number;
 }
 
+export interface SavedServer {
+  id: string;
+  name: string;
+  address: string;
+  preferredVersionId?: string | null;
+}
+
+export interface ServerPingResult {
+  address: string;
+  online: boolean;
+  latencyMs?: number | null;
+  playersOnline?: number | null;
+  playersMax?: number | null;
+  versionName?: string | null;
+  motd: string;
+  favicon?: string | null;
+  error?: string | null;
+}
+
 export interface AppConfig {
   minecraftDir: string;
   versionIsolation: boolean;
@@ -107,6 +126,7 @@ export interface AppConfig {
   multiplayerCustomNodes?: string[];
   instanceOverrides: Record<string, InstanceOverride>;
   instanceStats?: Record<string, InstanceStats>;
+  savedServers?: SavedServer[];
 }
 
 export interface HostMemoryInfo {

@@ -5,6 +5,7 @@ pub mod java;
 pub mod launch;
 pub mod modpack;
 pub mod multiplayer;
+pub mod server;
 pub mod theme;
 pub mod versions;
 

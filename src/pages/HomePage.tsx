@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, isTauriRuntime } from '../api/tauri';
+import { SavedServersCard } from '../components/SavedServersCard';
 import { useAppStore } from '../store/appStore';
 import type { JavaMatchResult } from '../types/launcher';
 import { formatLastPlayed, formatPlaytime } from '../utils/playtime';
@@ -225,6 +226,9 @@ export function HomePage() {
           </div>
         </button>
       </section>
+
+      {/* Saved Servers Card */}
+      <SavedServersCard selectedVersionId={selectedVersionId} />
 
       {/* Java Compatibility Warning */}
       {javaMatch?.warning && (

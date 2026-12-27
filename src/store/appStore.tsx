@@ -70,6 +70,7 @@ const FALLBACK_CONFIG: AppConfig = {
   multiplayerCustomNodes: [],
   instanceOverrides: {},
   instanceStats: {},
+  savedServers: [],
 };
 
 interface AppStoreValue {

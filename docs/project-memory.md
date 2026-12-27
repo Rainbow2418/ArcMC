@@ -22,6 +22,8 @@
   8. **桌面端动效与微交互系统**：基于合成器友好的 `opacity` / `transform` / `translate` 与 `@starting-style` + `transition-behavior: allow-discrete` 实现页面切换入场、子标签切换、首页交错入场、侧边栏激活指示条、启动按钮光泽扫光、弹窗与右滑抽屉（支持 Esc/点击遮罩关闭）进出场、Toast 弹出以及下载进度条动态扫光，并完整支持 `prefers-reduced-motion`。
   9. **资源管理器风格「查看」详细度切换**：在「版本下载」、本地「已安装内容」与「在线市场」接入 `ViewModeMenu`（紧凑列表 / 平铺 / 详细信息 / 大图标 / 内容详览等），按视图独立持久化至 `localStorage`。
   10. **Mod 一键批量更新、实例游玩时长统计与 CI/Release 流水线**：内容管理检测更新后支持「一键更新全部」顺序批量升级；后端自动记录各实例的 `totalPlaySeconds`、`lastPlayedAt`、`launchCount` 至 `config.json` 并在首页与版本管理卡片展示；`.github/workflows/{ci,release}.yml` 提供 Windows 自动测试与 tag 触发的 Tauri 安装包构建发布。
+  11. **在线整合包市场**：下载中心新增「整合包市场」标签，支持 Modrinth / CurseForge 整合包检索、MC 版本/加载器筛选、版本选择与 `install_remote_modpack` 一键下载创建隔离实例。
+  12. **常用服务器卡片与实时 Ping**：纯 Rust 实现 Minecraft Server List Ping（TCP + VarInt + MOTD 清洗 + 延迟测量），首页展示常用服务器在线人数/延迟/图标并支持「一键进服」直连。
 
 ---
 

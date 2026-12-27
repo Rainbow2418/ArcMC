@@ -9,6 +9,7 @@ pub mod java;
 pub mod minecraft;
 pub mod modpack;
 pub mod multiplayer;
+pub mod server;
 
 use crate::commands::AppState;
 use tauri::Manager;
@@ -110,6 +111,9 @@ pub fn run() {
             commands::multiplayer::stop_multiplayer_session,
             commands::multiplayer::get_multiplayer_logs,
             commands::multiplayer::shutdown_multiplayer_core,
+            commands::server::ping_minecraft_server,
+            commands::server::save_server,
+            commands::server::delete_server,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ArcMC")

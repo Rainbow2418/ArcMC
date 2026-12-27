@@ -126,6 +126,16 @@ pub enum IsolationMode {
     Shared,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedServer {
+    pub id: String,
+    pub name: String,
+    pub address: String,
+    #[serde(default)]
+    pub preferred_version_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LaunchOptions {
@@ -265,6 +275,8 @@ pub struct AppConfig {
     pub instance_overrides: HashMap<String, InstanceOverride>,
     #[serde(default)]
     pub instance_stats: HashMap<String, InstanceStats>,
+    #[serde(default)]
+    pub saved_servers: Vec<SavedServer>,
 }
 
 pub fn default_minecraft_dir() -> PathBuf {
@@ -299,6 +311,7 @@ impl Default for AppConfig {
             multiplayer_custom_nodes: Vec::new(),
             instance_overrides: HashMap::new(),
             instance_stats: HashMap::new(),
+            saved_servers: Vec::new(),
         }
     }
 }

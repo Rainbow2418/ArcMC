@@ -31,6 +31,8 @@ import type {
   RemoteContentVersion,
   RemoteSortBy,
   RunningInstanceInfo,
+  SavedServer,
+  ServerPingResult,
   VersionManifest,
   YggdrasilAuthResult,
   YggdrasilDiscovery,
@@ -204,6 +206,11 @@ export const api = {
   stopMultiplayerSession: () => invoke<MultiplayerStatus>('stop_multiplayer_session'),
   getMultiplayerLogs: () => invoke<string>('get_multiplayer_logs'),
   shutdownMultiplayerCore: () => invoke<void>('shutdown_multiplayer_core'),
+
+  pingMinecraftServer: (address: string) =>
+    invoke<ServerPingResult>('ping_minecraft_server', { address }),
+  saveServer: (server: SavedServer) => invoke<AppConfig>('save_server', { server }),
+  deleteServer: (serverId: string) => invoke<AppConfig>('delete_server', { serverId }),
 
   importThemeWallpaper: (sourcePath: string) =>
     invoke<AppConfig>('import_theme_wallpaper', { sourcePath }),
