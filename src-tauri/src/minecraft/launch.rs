@@ -419,7 +419,7 @@ pub fn build_launch_spec(input: LaunchBuildInput) -> Result<LaunchSpec, Launcher
             .clone()
             .unwrap_or_else(|| "ArcMC".into()),
     );
-    vars.insert("launcher_version", "0.1.0".into());
+    vars.insert("launcher_version", env!("CARGO_PKG_VERSION").into());
     vars.insert("classpath", classpath);
     vars.insert("classpath_separator", ";".into());
     vars.insert(

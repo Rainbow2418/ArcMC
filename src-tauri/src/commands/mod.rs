@@ -94,7 +94,7 @@ impl AppState {
         ));
         let multiplayer = Arc::new(MultiplayerManager::new(&data_dir));
         let client = reqwest::Client::builder()
-            .user_agent("ArcMC/0.1.0 (Tauri)")
+            .user_agent(concat!("ArcMC/", env!("CARGO_PKG_VERSION"), " (Tauri)"))
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .build()?;
