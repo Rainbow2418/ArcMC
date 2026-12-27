@@ -487,7 +487,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Best-effort cleanup before exit
     }
     if (isTauriRuntime()) {
-      await getCurrentWindow().close();
+      await getCurrentWindow().destroy();
     }
   }, []);
 
