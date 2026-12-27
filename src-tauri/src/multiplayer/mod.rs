@@ -22,7 +22,7 @@ pub const TERRACOTTA_ARCHIVE_SHA512: &str = "6a98f524d4f00373696517306af8aa50d01
 pub const TERRACOTTA_EXE_NAME: &str = "terracotta-0.4.2-windows-x86_64.exe";
 pub const TERRACOTTA_EXE_SHA512: &str = "6e98d1f2380ed22fb5a2dd4aafce6c773e9cf69100c8bb8e49e7d6983756bdb9a31f80e06bcfbe5a2742144fe806d3d687dec54d8f09d87c659341f99dd9fd80";
 pub const VCRUNTIME_DLL_NAME: &str = "VCRUNTIME140.DLL";
-pub const VCRUNTIME_DLL_SHA512: &str = "3d4b24061f72c0e957c7b04a0c498e8a0dd57e4da885ebb96b91e274326f3e1dd95ed0ade9f542f1922fad0ed025e88a1f368e791e1d01fae69718f0ec3c7b98c8";
+pub const VCRUNTIME_DLL_SHA512: &str = "3d4b24061f72c0e957c7b04a0c4098c94c8f1afb4a7e159850b9939c7210d73398be6f27b5ab85073b4e8c999816e7804fef0f6115c39cd061f4aaeb4dcda8cf";
 
 pub const TERRACOTTA_DOWNLOAD_URLS: &[&str] = &[
     "https://gitee.com/burningtnt/Terracotta/releases/download/v0.4.2/terracotta-0.4.2-windows-x86_64-pkg.tar.gz",
@@ -576,13 +576,17 @@ impl MultiplayerManager {
 
             let exe_hash = sha512_file(&exe_src)?;
             let dll_hash = sha512_file(&dll_src)?;
-            if !exe_hash.eq_ignore_ascii_case(TERRACOTTA_EXE_SHA512)
-                || !dll_hash.eq_ignore_ascii_case(VCRUNTIME_DLL_SHA512)
-            {
+            if !exe_hash.eq_ignore_ascii_case(TERRACOTTA_EXE_SHA512) {
                 let _ = std::fs::remove_dir_all(&extract_dir);
-                return Err(LauncherError::Install(
-                    "解压后的 Terracotta 组件 SHA-512 校验失败".into(),
-                ));
+                return Err(LauncherError::Install(format!(
+                    "解压后的 {TERRACOTTA_EXE_NAME} SHA-512 校验失败"
+                )));
+            }
+            if !dll_hash.eq_ignore_ascii_case(VCRUNTIME_DLL_SHA512) {
+                let _ = std::fs::remove_dir_all(&extract_dir);
+                return Err(LauncherError::Install(format!(
+                    "解压后的 {VCRUNTIME_DLL_NAME} SHA-512 校验失败"
+                )));
             }
 
             std::fs::create_dir_all(&dest_dir)?;
