@@ -273,9 +273,37 @@ fn find_file_recursive(dir: &Path, expected_name: &str) -> Option<PathBuf> {
     None
 }
 
-struct DaemonProcess {
-    child: Child,
+struct DaemonHandle {
+    bootstrap: Option<Child>,
     port: u16,
+    consecutive_failures: u32,
+}
+
+fn read_terracotta_lockfile_port() -> Option<u16> {
+    let lock_path = std::env::temp_dir().join("terracotta").join("terracotta.lock");
+    let bytes = std::fs::read(lock_path).ok()?;
+    if bytes.len() >= 2 {
+        let port = u16::from_be_bytes([bytes[0], bytes[1]]);
+        if port > 0 {
+            return Some(port);
+        }
+    }
+    None
+}
+
+fn send_peaceful_shutdown_sync(port: u16) {
+    use std::io::Read;
+    use std::net::{SocketAddr, TcpStream};
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) {
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+        let _ = stream.write_all(
+            b"GET /panic?peaceful=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        );
+        let mut buf = [0u8; 64];
+        let _ = stream.read(&mut buf);
+    }
 }
 
 struct DownloadProgressGuard(Arc<AtomicBool>);
@@ -287,7 +315,7 @@ impl Drop for DownloadProgressGuard {
 
 pub struct MultiplayerManager {
     install_dir: PathBuf,
-    daemon: Mutex<Option<DaemonProcess>>,
+    daemon: Mutex<Option<DaemonHandle>>,
     verified_installed: AtomicBool,
     downloading: Arc<AtomicBool>,
     download_progress: Mutex<Option<f64>>,
@@ -609,21 +637,53 @@ impl MultiplayerManager {
 
     fn running_port(&self) -> Option<u16> {
         let mut guard = self.daemon.lock().ok()?;
-        if let Some(proc_ref) = guard.as_mut() {
-            match proc_ref.child.try_wait() {
-                Ok(None) => return Some(proc_ref.port),
-                _ => {
-                    *guard = None;
-                }
+        let handle = guard.as_mut()?;
+        // On Windows, `--hmcl` is a bootstrapper that forks the real worker process and exits with code 0.
+        // Reap the bootstrap handle if it exited, but KEEP the worker port alive (liveness is verified via HTTP /state).
+        if let Some(child) = handle.bootstrap.as_mut() {
+            if let Ok(Some(_)) = child.try_wait() {
+                handle.bootstrap = None;
             }
         }
-        None
+        Some(handle.port)
     }
 
-    pub async fn ensure_daemon_running(&self) -> Result<u16, LauncherError> {
+    pub async fn ensure_daemon_running(
+        &self,
+        client: &reqwest::Client,
+    ) -> Result<u16, LauncherError> {
+        // 1. Check already-tracked port via live HTTP probe
         if let Some(port) = self.running_port() {
-            return Ok(port);
+            let base = format!("http://127.0.0.1:{port}");
+            if poll_state_from_base(client, &base, self.cached_node_count())
+                .await
+                .is_ok()
+            {
+                return Ok(port);
+            }
+            if let Ok(mut guard) = self.daemon.lock() {
+                *guard = None;
+            }
         }
+
+        // 2. Check Terracotta's shared lockfile in case a worker is already running
+        if let Some(lock_port) = read_terracotta_lockfile_port() {
+            let base = format!("http://127.0.0.1:{lock_port}");
+            if poll_state_from_base(client, &base, self.cached_node_count())
+                .await
+                .is_ok()
+            {
+                if let Ok(mut guard) = self.daemon.lock() {
+                    *guard = Some(DaemonHandle {
+                        bootstrap: None,
+                        port: lock_port,
+                        consecutive_failures: 0,
+                    });
+                }
+                return Ok(lock_port);
+            }
+        }
+
         if !self.is_installed() {
             return Err(LauncherError::Install(
                 "尚未安装 Terracotta 联机内核，请先点击下载安装".into(),
@@ -632,61 +692,90 @@ impl MultiplayerManager {
 
         let exe = self.exe_path();
         let install_dir = self.install_dir.clone();
-        let (child, port) = tokio::task::spawn_blocking(move || -> Result<(Child, u16), LauncherError> {
-            let temp_dir = std::env::temp_dir().join(format!(
-                "mc-launcher-tc-{}",
-                uuid::Uuid::new_v4()
-            ));
-            std::fs::create_dir_all(&temp_dir)?;
-            let port_file = temp_dir.join("http");
+        let (bootstrap, port) =
+            tokio::task::spawn_blocking(move || -> Result<(Option<Child>, u16), LauncherError> {
+                let temp_dir = std::env::temp_dir().join(format!(
+                    "mc-launcher-tc-{}",
+                    uuid::Uuid::new_v4()
+                ));
+                std::fs::create_dir_all(&temp_dir)?;
+                let port_file = temp_dir.join("http");
 
-            let mut cmd = Command::new(&exe);
-            cmd.current_dir(&install_dir)
-                .arg("--hmcl")
-                .arg(&port_file)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            #[cfg(target_os = "windows")]
-            cmd.creation_flags(CREATE_NO_WINDOW);
+                let mut cmd = Command::new(&exe);
+                cmd.current_dir(&install_dir)
+                    .arg("--hmcl")
+                    .arg(&port_file)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                #[cfg(target_os = "windows")]
+                cmd.creation_flags(CREATE_NO_WINDOW);
 
-            let mut child = cmd
-                .spawn()
-                .map_err(|e| LauncherError::Launch(format!("启动 Terracotta 联机内核失败: {e}")))?;
+                let mut child = cmd.spawn().map_err(|e| {
+                    LauncherError::Launch(format!("启动 Terracotta 联机内核失败: {e}"))
+                })?;
 
-            let deadline = Instant::now() + Duration::from_secs(15);
-            while Instant::now() < deadline {
-                if port_file.is_file() {
-                    if let Ok(content) = std::fs::read_to_string(&port_file) {
-                        if let Ok(parsed) = serde_json::from_str::<PortTransferFile>(&content) {
-                            let _ = std::fs::remove_dir_all(&temp_dir);
-                            return Ok((child, parsed.port));
+                let deadline = Instant::now() + Duration::from_secs(15);
+                let mut exited_ok_at: Option<Instant> = None;
+                while Instant::now() < deadline {
+                    if port_file.is_file() {
+                        if let Ok(content) = std::fs::read_to_string(&port_file) {
+                            if let Ok(parsed) = serde_json::from_str::<PortTransferFile>(&content) {
+                                let _ = std::fs::remove_dir_all(&temp_dir);
+                                let still_running =
+                                    matches!(child.try_wait(), Ok(None));
+                                return Ok((
+                                    if still_running { Some(child) } else { None },
+                                    parsed.port,
+                                ));
+                            }
                         }
                     }
-                }
-                if let Ok(Some(status)) = child.try_wait() {
-                    let _ = std::fs::remove_dir_all(&temp_dir);
-                    return Err(LauncherError::Launch(format!(
-                        "Terracotta 联机内核提前退出（退出码 {:?}）",
-                        status.code()
-                    )));
-                }
-                std::thread::sleep(Duration::from_millis(120));
-            }
 
-            let _ = child.kill();
-            let _ = std::fs::remove_dir_all(&temp_dir);
-            Err(LauncherError::Launch(
-                "等待 Terracotta 联机内核初始化超时（15 秒），请重试".into(),
-            ))
-        })
-        .await
-        .map_err(|e| LauncherError::Internal(e.to_string()))??;
+                    if exited_ok_at.is_none() {
+                        if let Ok(Some(status)) = child.try_wait() {
+                            if status.success() {
+                                // Windows bootstrapper may exit 0 right as port_file/lockfile appears
+                                exited_ok_at = Some(Instant::now());
+                            } else {
+                                let _ = std::fs::remove_dir_all(&temp_dir);
+                                return Err(LauncherError::Launch(format!(
+                                    "Terracotta 联机内核异常退出（退出码 {:?}）",
+                                    status.code()
+                                )));
+                            }
+                        }
+                    } else if let Some(ts) = exited_ok_at {
+                        if let Some(lock_port) = read_terracotta_lockfile_port() {
+                            let _ = std::fs::remove_dir_all(&temp_dir);
+                            return Ok((None, lock_port));
+                        }
+                        if ts.elapsed() > Duration::from_secs(3) {
+                            let _ = std::fs::remove_dir_all(&temp_dir);
+                            return Err(LauncherError::Launch(
+                                "Terracotta 引导进程已退出但未返回监听端口，请重试".into(),
+                            ));
+                        }
+                    }
+
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+
+                let _ = child.kill();
+                let _ = std::fs::remove_dir_all(&temp_dir);
+                Err(LauncherError::Launch(
+                    "等待 Terracotta 联机内核初始化超时（15 秒），请重试".into(),
+                ))
+            })
+            .await
+            .map_err(|e| LauncherError::Internal(e.to_string()))??;
 
         if let Ok(mut guard) = self.daemon.lock() {
-            if let Some(mut old) = guard.replace(DaemonProcess { child, port }) {
-                let _ = old.child.kill();
-            }
+            *guard = Some(DaemonHandle {
+                bootstrap,
+                port,
+                consecutive_failures: 0,
+            });
         }
         Ok(port)
     }
@@ -749,7 +838,7 @@ impl MultiplayerManager {
             ));
         }
 
-        let Some(port) = self.running_port() else {
+        let Some(port) = self.running_port().or_else(read_terracotta_lockfile_port) else {
             self.record_phase("waiting");
             return Ok(MultiplayerStatus::base(
                 "waiting",
@@ -759,9 +848,48 @@ impl MultiplayerManager {
         };
 
         let base_url = format!("http://127.0.0.1:{port}");
-        let status = poll_state_from_base(client, &base_url, self.cached_node_count()).await?;
-        self.record_phase(&status.phase);
-        Ok(status)
+        match poll_state_from_base(client, &base_url, self.cached_node_count()).await {
+            Ok(status) => {
+                if let Ok(mut guard) = self.daemon.lock() {
+                    match guard.as_mut() {
+                        Some(h) => {
+                            h.port = port;
+                            h.consecutive_failures = 0;
+                        }
+                        None => {
+                            *guard = Some(DaemonHandle {
+                                bootstrap: None,
+                                port,
+                                consecutive_failures: 0,
+                            });
+                        }
+                    }
+                }
+                self.record_phase(&status.phase);
+                Ok(status)
+            }
+            Err(_) => {
+                let mut dead = true;
+                if let Ok(mut guard) = self.daemon.lock() {
+                    if let Some(h) = guard.as_mut() {
+                        h.consecutive_failures += 1;
+                        if h.consecutive_failures < 3 {
+                            dead = false;
+                        } else {
+                            *guard = None;
+                        }
+                    }
+                }
+                if dead {
+                    self.record_phase("waiting");
+                }
+                Ok(MultiplayerStatus::base(
+                    "waiting",
+                    true,
+                    self.cached_node_count(),
+                ))
+            }
+        }
     }
 
     pub async fn start_hosting(
@@ -770,9 +898,15 @@ impl MultiplayerManager {
         player_name: &str,
         custom_nodes: &[String],
     ) -> Result<MultiplayerStatus, LauncherError> {
-        let port = self.ensure_daemon_running().await?;
+        let port = self.ensure_daemon_running(client).await?;
         let nodes = self.resolve_effective_nodes(client, custom_nodes).await;
         let base_url = format!("http://127.0.0.1:{port}");
+        // Terracotta silently ignores /state/scanning if not in `waiting` state; reset first if needed.
+        if let Ok(cur) = poll_state_from_base(client, &base_url, nodes.len()).await {
+            if cur.phase != "waiting" {
+                let _ = send_idle_request(client, &base_url).await;
+            }
+        }
         send_scanning_request(client, &base_url, player_name, &nodes).await?;
         self.record_phase("host_scanning");
         let mut st = MultiplayerStatus::base("host_scanning", true, nodes.len());
@@ -794,9 +928,15 @@ impl MultiplayerManager {
         if code.is_empty() {
             return Err(LauncherError::InvalidInput("请输入房主分享的联机码".into()));
         }
-        let port = self.ensure_daemon_running().await?;
+        let port = self.ensure_daemon_running(client).await?;
         let nodes = self.resolve_effective_nodes(client, custom_nodes).await;
         let base_url = format!("http://127.0.0.1:{port}");
+        // Terracotta returns 400 on /state/guesting if not in `waiting` state; reset first if needed.
+        if let Ok(cur) = poll_state_from_base(client, &base_url, nodes.len()).await {
+            if cur.phase != "waiting" {
+                let _ = send_idle_request(client, &base_url).await;
+            }
+        }
         send_guesting_request(client, &base_url, code, player_name, &nodes).await?;
         self.record_phase("guest_connecting");
         let mut st = MultiplayerStatus::base("guest_connecting", true, nodes.len());
@@ -811,7 +951,7 @@ impl MultiplayerManager {
         &self,
         client: &reqwest::Client,
     ) -> Result<MultiplayerStatus, LauncherError> {
-        if let Some(port) = self.running_port() {
+        if let Some(port) = self.running_port().or_else(read_terracotta_lockfile_port) {
             let base_url = format!("http://127.0.0.1:{port}");
             let _ = send_idle_request(client, &base_url).await;
         }
@@ -824,20 +964,30 @@ impl MultiplayerManager {
     }
 
     pub async fn fetch_logs(&self, client: &reqwest::Client) -> Result<String, LauncherError> {
-        let Some(port) = self.running_port() else {
+        let Some(port) = self.running_port().or_else(read_terracotta_lockfile_port) else {
             return Ok("联机内核当前未运行，暂无日志。".into());
         };
         let base_url = format!("http://127.0.0.1:{port}");
         fetch_logs_from_base(client, &base_url).await
     }
 
-    /// Gracefully stop any active session and terminate the Terracotta child process.
+    /// Gracefully stop any active session and terminate the Terracotta worker process.
     pub fn shutdown(&self) {
-        if let Ok(mut guard) = self.daemon.lock() {
-            if let Some(mut proc_ref) = guard.take() {
-                let _ = proc_ref.child.kill();
-                let _ = proc_ref.child.wait();
+        let port_to_stop = if let Ok(mut guard) = self.daemon.lock() {
+            if let Some(mut handle) = guard.take() {
+                if let Some(mut child) = handle.bootstrap.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                Some(handle.port)
+            } else {
+                None
             }
+        } else {
+            None
+        };
+        if let Some(port) = port_to_stop {
+            send_peaceful_shutdown_sync(port);
         }
         self.record_phase("waiting");
     }

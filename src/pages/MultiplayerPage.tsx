@@ -441,7 +441,7 @@ export function MultiplayerPage() {
             </button>
           </div>
 
-          {status.phase !== 'host_ok' ? (
+          {status.phase === 'host_scanning' ? (
             <div className="flex flex-col gap-4 rounded-xl border border-dashed border-[var(--accent)]/40 bg-[var(--accent-soft)]/30 p-5">
               <div className="flex items-center gap-3">
                 <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
@@ -450,7 +450,7 @@ export function MultiplayerPage() {
                     请在 Minecraft 单人存档中按 Esc → 点击「对局域网开放」
                   </div>
                   <div className="mt-0.5 text-[var(--text-secondary)]">
-                    启动器会自动捕获你的局域网端口并生成联机码，无需手动输入端口号。
+                    启动器会自动捕获你的局域网端口并生成联机码，无需手动输入端口号。若超过 10 秒仍未捕获，请确认 Windows 防火墙已放行，或展开下方「查看实时日志」排查。
                   </div>
                 </div>
               </div>
@@ -482,6 +482,13 @@ export function MultiplayerPage() {
             </div>
           ) : (
             <div className="flex flex-col gap-4">
+              {status.phase === 'host_starting' && (
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                  <span>已捕获局域网端口，正在初始化 P2P 隧道并连接公共节点，几秒后即可供好友加入...</span>
+                </div>
+              )}
+
               {/* Big Room Code Banner */}
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] p-5">
                 <div className="min-w-0">
@@ -509,7 +516,7 @@ export function MultiplayerPage() {
               </div>
 
               {/* Profiles List */}
-              <RoomMemberList profiles={status.profiles} />
+              {status.phase === 'host_ok' && <RoomMemberList profiles={status.profiles} />}
             </div>
           )}
         </section>
