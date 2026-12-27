@@ -3,6 +3,7 @@ pub mod config;
 pub mod content;
 pub mod java;
 pub mod launch;
+pub mod modpack;
 pub mod theme;
 pub mod versions;
 

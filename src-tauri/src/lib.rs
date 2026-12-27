@@ -7,6 +7,7 @@ pub mod download;
 pub mod error;
 pub mod java;
 pub mod minecraft;
+pub mod modpack;
 
 use crate::commands::AppState;
 
@@ -60,6 +61,9 @@ pub fn run() {
             commands::content::install_remote_content,
             commands::content::check_content_updates,
             commands::content::apply_content_update,
+            commands::modpack::inspect_modpack,
+            commands::modpack::import_modpack,
+            commands::modpack::export_modpack,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MC Launcher");
