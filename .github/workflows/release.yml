@@ -53,6 +53,7 @@ jobs:
             - **备选下载**：`*.msi`（Windows Installer 安装包）
 
             ### 本版本更新
+            - 首页底部启动栏改为独立固定底栏布局，不再随窗口尺寸变化或内容滚动发生位移或折行
             - 修复 Windows 启动扫描本机 Java 时误触失效 `Oracle\Java\javapath` 代理导致弹出 `Error: could not find java.dll` 并阻塞识别的问题
             - 修复 3D 角色预览中 Alex 纤细手臂贴图 UV 宽度缺口造成的黑色条纹，重绘 Steve / Alex 默认皮肤细节与 3/4 正面视角
             - 优化账号管理页双栏断点（默认窗口宽度下左侧 3D 舞台与右侧账号列表并排展示）
