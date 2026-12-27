@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+:root {
+  --accent: #38bdf8;
+  --accent-hover: #0ea5e9;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --bg-base: #0b1120;
+  --surface-rgb: 15, 23, 42;
+  --surface-alpha: 0.78;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --border-subtle: rgba(148, 163, 184, 0.18);
+  --bg-blur: 12px;
+  --bg-dim: 0.55;
+}
+
+:root[data-theme="light"] {
+  --bg-base: #f1f5f9;
+  --surface-rgb: 255, 255, 255;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --border-subtle: rgba(15, 23, 42, 0.12);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+}
