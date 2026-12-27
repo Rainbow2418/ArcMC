@@ -105,13 +105,13 @@ describe('InstancesPage workflows', () => {
     });
   });
 
-  it('saves per-instance tri-state launch overrides', async () => {
+  it('saves per-instance tri-state launch overrides including explicit disable', async () => {
     mockSaveOverride.mockClear();
     render(<InstancesPage />);
 
     fireEvent.click(screen.getByRole('button', { name: /独立设置/i }));
-    const serverInput = await screen.findByPlaceholderText(/play\.example\.com/i);
-    fireEvent.change(serverInput, { target: { value: 'play.example.com' } });
+    const serverModeSelect = await screen.findByLabelText(/自动直连服务器策略/i);
+    fireEvent.change(serverModeSelect, { target: { value: 'disable' } });
     fireEvent.click(screen.getByRole('button', { name: /保存设置/i }));
 
     await waitFor(() => {
@@ -119,7 +119,7 @@ describe('InstancesPage workflows', () => {
         '1.21.4-Fabric',
         expect.objectContaining({
           launch: expect.objectContaining({
-            serverAddress: 'play.example.com',
+            serverAddress: '',
           }),
         }),
       );

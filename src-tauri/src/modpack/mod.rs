@@ -3,7 +3,7 @@ use crate::content::modrinth::{lookup_modrinth_by_hashes_with_base, MODRINTH_API
 use crate::download::pool::{BatchDownloadItem, FailedDownloadItem};
 use crate::error::LauncherError;
 use crate::minecraft::installer::LoaderSelection;
-use crate::minecraft::manifest::read_version_json;
+use crate::minecraft::manifest::{read_version_json, resolve_version, ArgEntry, ArgValue};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -433,15 +433,61 @@ pub fn rollback_version_dir(mc_root: &Path, version_id: &str) {
     }
 }
 
+fn flatten_game_args(entries: &[ArgEntry]) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in entries {
+        match entry {
+            ArgEntry::Simple(s) => out.push(s.clone()),
+            ArgEntry::Ruled { value, .. } => match value {
+                ArgValue::Single(s) => out.push(s.clone()),
+                ArgValue::Multiple(list) => out.extend(list.iter().cloned()),
+            },
+        }
+    }
+    out
+}
+
 fn detect_export_dependencies(
     mc_root: &Path,
     version_id: &str,
 ) -> Result<HashMap<String, String>, LauncherError> {
+    let mut deps = HashMap::new();
+    if let Ok(resolved) = resolve_version(mc_root, version_id) {
+        deps.insert("minecraft".to_string(), resolved.mc_version.clone());
+
+        let game_args = flatten_game_args(&resolved.arguments.game);
+        for pair in game_args.windows(2) {
+            if pair[0] == "--fml.neoForgeVersion" && !pair[1].is_empty() {
+                deps.insert("neoforge".to_string(), pair[1].clone());
+            } else if pair[0] == "--fml.forgeVersion" && !pair[1].is_empty() {
+                deps.insert("forge".to_string(), pair[1].clone());
+            }
+        }
+
+        for lib in &resolved.libraries {
+            let parts: Vec<&str> = lib.name.split(':').collect();
+            if parts.len() < 3 {
+                continue;
+            }
+            let (group, artifact, ver) = (parts[0], parts[1], parts[2]);
+            if group == "net.fabricmc" && artifact == "fabric-loader" {
+                deps.insert("fabric-loader".to_string(), ver.to_string());
+            } else if group == "net.neoforged" && artifact == "neoforge" {
+                deps.entry("neoforge".to_string())
+                    .or_insert_with(|| ver.to_string());
+            } else if group == "net.minecraftforge" && (artifact == "forge" || artifact == "fmlloader") {
+                let clean = ver.split_once('-').map(|(_, v)| v).unwrap_or(ver);
+                deps.entry("forge".to_string())
+                    .or_insert_with(|| clean.to_string());
+            }
+        }
+        return Ok(deps);
+    }
+
+    // Fallback when parent vanilla json is missing in test fixtures
     let vj = read_version_json(mc_root, version_id)?;
     let mc_version = vj.inherits_from.clone().unwrap_or_else(|| vj.id.clone());
-    let mut deps = HashMap::new();
     deps.insert("minecraft".to_string(), mc_version);
-
     for lib in &vj.libraries {
         let parts: Vec<&str> = lib.name.split(':').collect();
         if parts.len() < 3 {
@@ -452,7 +498,7 @@ fn detect_export_dependencies(
             deps.insert("fabric-loader".to_string(), ver.to_string());
         } else if group == "net.neoforged" && artifact == "neoforge" {
             deps.insert("neoforge".to_string(), ver.to_string());
-        } else if group == "net.minecraftforge" && artifact == "forge" {
+        } else if group == "net.minecraftforge" && (artifact == "forge" || artifact == "fmlloader") {
             let clean = ver.split_once('-').map(|(_, v)| v).unwrap_or(ver);
             deps.insert("forge".to_string(), clean.to_string());
         }
@@ -524,32 +570,52 @@ pub async fn build_mrpack_export_with_base(
     summary: &str,
     include_entries: &[String],
 ) -> Result<ModpackExportResult, LauncherError> {
-    let deps = detect_export_dependencies(mc_root, version_id)?;
-    let mut collected: Vec<(String, PathBuf)> = Vec::new();
-    for entry in include_entries {
-        let clean = entry.trim().trim_matches('/').trim_matches('\\');
-        if clean.is_empty() || safe_join_under(game_dir, clean).is_err() {
-            continue;
-        }
-        collect_files_recursive(game_dir, Path::new(clean), &mut collected);
-    }
+    // Phase 1: Offload filesystem traversal and SHA-1/SHA-512 hashing off Tokio worker
+    let mc_root_pb = mc_root.to_path_buf();
+    let ver_id_owned = version_id.to_string();
+    let game_dir_pb = game_dir.to_path_buf();
+    let include_owned = include_entries.to_vec();
 
-    // Hash files inside indexable content folders (mods/shaderpacks/resourcepacks)
-    let mut indexable: Vec<(String, PathBuf, String, String, u64)> = Vec::new();
-    let mut override_files: Vec<(String, PathBuf)> = Vec::new();
-    for (rel, full) in collected {
-        let is_indexable = rel.starts_with("mods/")
-            || rel.starts_with("shaderpacks/")
-            || rel.starts_with("resourcepacks/");
-        if is_indexable && !rel.to_ascii_lowercase().ends_with(".disabled") {
-            let (sha1, sha512) = hash_file_sha1_sha512(&full)?;
-            let size = std::fs::metadata(&full).map(|m| m.len()).unwrap_or(0);
-            indexable.push((rel, full, sha1, sha512, size));
-        } else {
-            override_files.push((rel, full));
-        }
-    }
+    let (deps, indexable, mut override_files) = tokio::task::spawn_blocking(
+        move || -> Result<
+            (
+                HashMap<String, String>,
+                Vec<(String, PathBuf, String, String, u64)>,
+                Vec<(String, PathBuf)>,
+            ),
+            LauncherError,
+        > {
+            let deps = detect_export_dependencies(&mc_root_pb, &ver_id_owned)?;
+            let mut collected: Vec<(String, PathBuf)> = Vec::new();
+            for entry in &include_owned {
+                let clean = entry.trim().trim_matches('/').trim_matches('\\');
+                if clean.is_empty() || safe_join_under(&game_dir_pb, clean).is_err() {
+                    continue;
+                }
+                collect_files_recursive(&game_dir_pb, Path::new(clean), &mut collected);
+            }
 
+            let mut indexable = Vec::new();
+            let mut override_files = Vec::new();
+            for (rel, full) in collected {
+                let is_indexable = rel.starts_with("mods/")
+                    || rel.starts_with("shaderpacks/")
+                    || rel.starts_with("resourcepacks/");
+                if is_indexable && !rel.to_ascii_lowercase().ends_with(".disabled") {
+                    let (sha1, sha512) = hash_file_sha1_sha512(&full)?;
+                    let size = std::fs::metadata(&full).map(|m| m.len()).unwrap_or(0);
+                    indexable.push((rel, full, sha1, sha512, size));
+                } else {
+                    override_files.push((rel, full));
+                }
+            }
+            Ok((deps, indexable, override_files))
+        },
+    )
+    .await
+    .map_err(|e| LauncherError::Internal(e.to_string()))??;
+
+    // Phase 2: Async Modrinth hash lookup
     let hashes: Vec<String> = indexable.iter().map(|(_, _, _, s512, _)| s512.clone()).collect();
     let matched_map = lookup_modrinth_by_hashes_with_base(client, modrinth_base, &hashes)
         .await
@@ -594,29 +660,38 @@ pub async fn build_mrpack_export_with_base(
         dependencies: deps,
     };
 
-    if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let out_file = std::fs::File::create(output_path)?;
-    let mut zw = zip::ZipWriter::new(out_file);
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+    // Phase 3: Offload ZIP compression and file I/O off Tokio worker
+    let out_pb = output_path.to_path_buf();
+    let indexed_count = mr_files.len();
+    let override_count = override_files.len();
+    tokio::task::spawn_blocking(move || -> Result<(), LauncherError> {
+        if let Some(parent) = out_pb.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let out_file = std::fs::File::create(&out_pb)?;
+        let mut zw = zip::ZipWriter::new(out_file);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
 
-    zw.start_file("modrinth.index.json", opts)?;
-    zw.write_all(&serde_json::to_vec_pretty(&index)?)?;
+        zw.start_file("modrinth.index.json", opts)?;
+        zw.write_all(&serde_json::to_vec_pretty(&index)?)?;
 
-    for (rel, full) in &override_files {
-        let entry_path = format!("overrides/{rel}");
-        zw.start_file(&entry_path, opts)?;
-        let mut src = std::fs::File::open(full)?;
-        std::io::copy(&mut src, &mut zw)?;
-    }
-    zw.finish()?;
+        for (rel, full) in &override_files {
+            let entry_path = format!("overrides/{rel}");
+            zw.start_file(&entry_path, opts)?;
+            let mut src = std::fs::File::open(full)?;
+            std::io::copy(&mut src, &mut zw)?;
+        }
+        zw.finish()?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| LauncherError::Internal(e.to_string()))??;
 
     Ok(ModpackExportResult {
         output_path: output_path.to_string_lossy().to_string(),
-        indexed_count: mr_files.len(),
-        override_count: override_files.len(),
+        indexed_count,
+        override_count,
     })
 }
 
@@ -887,5 +962,66 @@ mod tests {
 
         rollback_version_dir(dir.path(), "BrokenPack");
         assert!(!ver_dir.exists());
+    }
+
+    #[test]
+    fn detect_export_dependencies_extracts_modern_forge_and_neoforge_game_args() {
+        let dir = tempdir().unwrap();
+        let mc_root = dir.path();
+
+        // Parent 1.21.1 vanilla json
+        std::fs::create_dir_all(mc_root.join("versions/1.21.1")).unwrap();
+        std::fs::write(
+            mc_root.join("versions/1.21.1/1.21.1.json"),
+            serde_json::json!({
+                "id": "1.21.1",
+                "mainClass": "net.minecraft.client.main.Main",
+                "libraries": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // Modern NeoForge child version.json using --fml.neoForgeVersion in arguments.game
+        std::fs::create_dir_all(mc_root.join("versions/1.21.1-NeoForge")).unwrap();
+        std::fs::write(
+            mc_root.join("versions/1.21.1-NeoForge/1.21.1-NeoForge.json"),
+            serde_json::json!({
+                "id": "1.21.1-NeoForge",
+                "inheritsFrom": "1.21.1",
+                "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+                "arguments": {
+                    "game": ["--fml.neoForgeVersion", "21.1.72", "--fml.mcVersion", "1.21.1"]
+                },
+                "libraries": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let neo_deps = detect_export_dependencies(mc_root, "1.21.1-NeoForge").unwrap();
+        assert_eq!(neo_deps.get("minecraft").map(String::as_str), Some("1.21.1"));
+        assert_eq!(neo_deps.get("neoforge").map(String::as_str), Some("21.1.72"));
+
+        // Modern Forge child version.json using --fml.forgeVersion in arguments.game
+        std::fs::create_dir_all(mc_root.join("versions/1.21.1-Forge")).unwrap();
+        std::fs::write(
+            mc_root.join("versions/1.21.1-Forge/1.21.1-Forge.json"),
+            serde_json::json!({
+                "id": "1.21.1-Forge",
+                "inheritsFrom": "1.21.1",
+                "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+                "arguments": {
+                    "game": ["--fml.forgeVersion", "52.0.15", "--fml.mcVersion", "1.21.1"]
+                },
+                "libraries": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let forge_deps = detect_export_dependencies(mc_root, "1.21.1-Forge").unwrap();
+        assert_eq!(forge_deps.get("minecraft").map(String::as_str), Some("1.21.1"));
+        assert_eq!(forge_deps.get("forge").map(String::as_str), Some("52.0.15"));
     }
 }

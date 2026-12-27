@@ -684,7 +684,7 @@ impl ProcessManager {
         let tail_lines: Arc<Mutex<VecDeque<String>>> =
             Arc::new(Mutex::new(VecDeque::with_capacity(300)));
         let on_log = Arc::new(on_log);
-        if let Some(stdout) = child.stdout.take() {
+        let stdout_handle = child.stdout.take().map(|stdout| {
             let id = instance_id.clone();
             let cb = Arc::clone(&on_log);
             let ring = Arc::clone(&tail_lines);
@@ -710,9 +710,9 @@ impl ProcessManager {
                         timestamp: Local::now().format("%H:%M:%S").to_string(),
                     });
                 }
-            });
-        }
-        if let Some(stderr) = child.stderr.take() {
+            })
+        });
+        let stderr_handle = child.stderr.take().map(|stderr| {
             let id = instance_id.clone();
             let cb = Arc::clone(&on_log);
             let ring = Arc::clone(&tail_lines);
@@ -738,8 +738,8 @@ impl ProcessManager {
                         timestamp: Local::now().format("%H:%M:%S").to_string(),
                     });
                 }
-            });
-        }
+            })
+        });
 
         let title_cancel = CancellationToken::new();
         if let Some(title) = spec.custom_window_title.clone() {
@@ -786,6 +786,13 @@ impl ProcessManager {
                 }
             };
             title_cancel.cancel();
+            // Drain stdout/stderr reader tasks briefly so final crash lines are captured
+            if let Some(h) = stdout_handle {
+                let _ = tokio::time::timeout(Duration::from_millis(500), h).await;
+            }
+            if let Some(h) = stderr_handle {
+                let _ = tokio::time::timeout(Duration::from_millis(500), h).await;
+            }
             if let Ok(mut guard) = running_map.lock() {
                 guard.remove(&watch_id);
             }

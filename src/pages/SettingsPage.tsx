@@ -8,7 +8,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
 import type { DownloadSource, MicrosoftOAuthMode, PostLaunchAction } from '../types/launcher';
@@ -47,9 +47,12 @@ export function SettingsPage() {
   const [hasCfKey, setHasCfKey] = useState(false);
   const [cfKeyInput, setCfKeyInput] = useState('');
   const [envText, setEnvText] = useState(() => formatEnvLines(config.launch?.customEnv ?? {}));
+  const envFocusedRef = useRef(false);
 
   useEffect(() => {
-    setEnvText(formatEnvLines(config.launch?.customEnv ?? {}));
+    if (!envFocusedRef.current) {
+      setEnvText(formatEnvLines(config.launch?.customEnv ?? {}));
+    }
   }, [config.launch?.customEnv]);
 
   useEffect(() => {
@@ -676,11 +679,19 @@ export function SettingsPage() {
             rows={2}
             placeholder="例如：MESA_GL_VERSION_OVERRIDE=4.6"
             value={envText}
+            onFocus={() => {
+              envFocusedRef.current = true;
+            }}
             onChange={(e) => {
               setEnvText(e.target.value);
+            }}
+            onBlur={(e) => {
+              envFocusedRef.current = false;
+              const parsed = parseEnvLines(e.target.value);
+              setEnvText(formatEnvLines(parsed));
               updateConfig({
                 ...config,
-                launch: { ...launchOpts, customEnv: parseEnvLines(e.target.value) },
+                launch: { ...launchOpts, customEnv: parsed },
               });
             }}
             className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"

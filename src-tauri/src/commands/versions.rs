@@ -67,7 +67,7 @@ pub async fn list_loader_versions(
     }
 }
 
-fn recommended_java_for_mc_version(mc_root: &std::path::Path, mc_version: &str) -> u32 {
+pub(crate) fn recommended_java_for_mc_version(mc_root: &std::path::Path, mc_version: &str) -> u32 {
     if let Ok(vj) = crate::minecraft::manifest::read_version_json(mc_root, mc_version) {
         if let Some(jv) = vj.java_version {
             return jv.major_version;

@@ -1,3 +1,4 @@
+use crate::commands::versions::recommended_java_for_mc_version;
 use crate::commands::AppState;
 use crate::config::models::{InstanceOverride, IsolationMode};
 use crate::config::secrets::{AccountSecret, CURSEFORGE_API_KEY_ENTRY};
@@ -124,10 +125,11 @@ pub async fn import_modpack(
             if let Some(custom) = &cfg.java.custom_java_path {
                 extra.push(custom.clone());
             }
+            let required_java = recommended_java_for_mc_version(&mc_root, &preview.mc_version);
             let javas = tokio::task::spawn_blocking(move || scan_local_javas(&extra))
                 .await
                 .map_err(|e| LauncherError::Internal(e.to_string()))?;
-            select_best_java(&javas, 21)
+            select_best_java(&javas, required_java)
                 .selected
                 .or_else(|| javas.into_iter().next())
                 .map(|j| j.path)

@@ -75,6 +75,22 @@ pub fn find_latest_report(game_dir: &Path, started_at: Option<SystemTime>) -> Op
     })
 }
 
+fn read_head_and_tail_lossy(path: &Path, head_lines: usize, tail_lines: usize) -> Vec<String> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+    if lines.len() <= head_lines + tail_lines {
+        lines
+    } else {
+        let mut out = Vec::with_capacity(head_lines + tail_lines);
+        out.extend_from_slice(&lines[..head_lines]);
+        out.extend_from_slice(&lines[lines.len() - tail_lines..]);
+        out
+    }
+}
+
 fn read_text_lossy(path: &Path, max_tail_lines: usize) -> Vec<String> {
     let Ok(bytes) = std::fs::read(path) else {
         return Vec::new();
@@ -113,7 +129,7 @@ pub fn analyze_crash(input: &CrashInput) -> CrashAnalysis {
 
     let mut combined: Vec<String> = Vec::new();
     if let Some(p) = &report_path_buf {
-        combined.extend(read_text_lossy(p, 400));
+        combined.extend(read_head_and_tail_lossy(p, 250, 150));
     }
     if !input.tail_lines.is_empty() {
         combined.extend(input.tail_lines.iter().cloned());
@@ -565,5 +581,29 @@ mod tests {
         ));
         assert_eq!(res.category, "unknown");
         assert!(res.evidence.iter().any(|l| l.contains("Weird custom failure")));
+    }
+
+    #[test]
+    fn reads_head_of_long_crash_report_over_400_lines() {
+        let dir = tempdir().unwrap();
+        let cr_dir = dir.path().join("crash-reports");
+        std::fs::create_dir_all(&cr_dir).unwrap();
+        let mut content = String::from(
+            "---- Minecraft Crash Report ----\njava.lang.OutOfMemoryError: Java heap space\n\tat net.minecraft.Main.main(Main.java:10)\n-- System Details --\n",
+        );
+        for i in 0..550 {
+            content.push_str(&format!("\tmod_{i}: Example Mod {i} 1.0.0\n"));
+        }
+        std::fs::write(cr_dir.join("crash-long.txt"), content).unwrap();
+
+        let res = analyze_crash(&CrashInput {
+            game_dir: dir.path().to_path_buf(),
+            started_at: None,
+            tail_lines: vec![],
+            required_java_major: 21,
+            max_memory_mb: 4096,
+            exit_code: Some(1),
+        });
+        assert_eq!(res.category, "oom");
     }
 }

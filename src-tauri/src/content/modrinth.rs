@@ -399,6 +399,16 @@ pub async fn resolve_modrinth_install_targets(
     .await
 }
 
+#[derive(Debug, Deserialize)]
+struct ModrinthProjectSummary {
+    #[serde(default)]
+    slug: String,
+}
+
+fn normalize_mod_id(raw: &str) -> String {
+    raw.trim().to_ascii_lowercase().replace('_', "-")
+}
+
 pub async fn resolve_modrinth_install_targets_with_base(
     client: &reqwest::Client,
     base_url: &str,
@@ -414,9 +424,16 @@ pub async fn resolve_modrinth_install_targets_with_base(
         .unwrap_or_default();
 
     let mut installed_project_ids: HashSet<String> = HashSet::new();
+    let mut local_mod_ids: HashSet<String> = HashSet::new();
     let mut files_to_replace: Vec<String> = Vec::new();
 
     for local in local_items {
+        if let Some(mid) = &local.mod_id {
+            let norm = normalize_mod_id(mid);
+            if !norm.is_empty() {
+                local_mod_ids.insert(norm);
+            }
+        }
         if let Some(dto) = hash_to_dto.get(&local.sha512) {
             installed_project_ids.insert(dto.project_id.clone());
             if dto.project_id == target.project_id && local.file_name != target.file_name {
@@ -433,8 +450,25 @@ pub async fn resolve_modrinth_install_targets_with_base(
             if !seen_deps.insert(dep_pid.clone()) {
                 continue;
             }
-            if installed_project_ids.contains(dep_pid) {
+            if installed_project_ids.contains(dep_pid)
+                || local_mod_ids.contains(&normalize_mod_id(dep_pid))
+            {
                 continue;
+            }
+            // Fallback: check project slug against locally parsed mod_id when hash lookup missed
+            if !local_mod_ids.is_empty() {
+                let proj_url = format!("{}/project/{}", base_url.trim_end_matches('/'), dep_pid);
+                if let Ok(resp) = client.get(&proj_url).send().await {
+                    if resp.status().is_success() {
+                        if let Ok(proj) = resp.json::<ModrinthProjectSummary>().await {
+                            if !proj.slug.is_empty()
+                                && local_mod_ids.contains(&normalize_mod_id(&proj.slug))
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                }
             }
             if let Ok(dep_versions) = list_modrinth_versions_with_base(
                 client,
@@ -648,5 +682,92 @@ mod tests {
         assert_eq!(plan.dependencies.len(), 1);
         assert_eq!(plan.dependencies[0].project_id, "DEP_MISSING");
         assert_eq!(plan.dependencies[0].file_name, "cloth-1.2.0.jar");
+    }
+
+    #[tokio::test]
+    async fn skips_required_dependency_matching_local_mod_id_when_hash_unmatched() {
+        let server = MockServer::start().await;
+
+        // /version_files returns empty (e.g. local JAR came from CurseForge or custom build)
+        Mock::given(method("POST"))
+            .and(path("/version_files"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/project/P7dR8mSH"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "P7dR8mSH",
+                "slug": "fabric-api",
+                "title": "Fabric API"
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/project/P7dR8mSH/version"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "id": "fapi-new",
+                "project_id": "P7dR8mSH",
+                "version_number": "0.110.0",
+                "name": "Fabric API 0.110.0",
+                "files": [{
+                    "url": "https://cdn.modrinth.com/fabric-api-0.110.0.jar",
+                    "filename": "fabric-api-0.110.0.jar",
+                    "primary": true,
+                    "size": 999,
+                    "hashes": { "sha512": "fapi_new_512", "sha1": "fapi_new_1" }
+                }],
+                "dependencies": []
+            }])))
+            .mount(&server)
+            .await;
+
+        let local_items = vec![LocalContentItem {
+            file_name: "fabric-api-custom-0.105.0.jar".into(),
+            display_name: "Fabric API".into(),
+            version: Some("0.105.0".into()),
+            mod_id: Some("fabric-api".into()),
+            description: None,
+            enabled: true,
+            size_bytes: 2000,
+            sha1: "unmatched_sha1".into(),
+            sha512: "unmatched_sha512".into(),
+            modified_at: 0,
+        }];
+
+        let target = RemoteContentVersion {
+            source: RemoteContentSource::Modrinth,
+            project_id: "SOME_MOD".into(),
+            version_id: "v1".into(),
+            version_number: "1.0.0".into(),
+            name: "Some Mod".into(),
+            file_name: "some-mod-1.0.0.jar".into(),
+            download_url: Some("https://cdn.modrinth.com/some-mod.jar".into()),
+            manual_url: None,
+            sha512: Some("s512".into()),
+            sha1: Some("s1".into()),
+            file_size: Some(100),
+            required_dep_project_ids: vec!["P7dR8mSH".into()],
+        };
+
+        let client = reqwest::Client::new();
+        let plan = resolve_modrinth_install_targets_with_base(
+            &client,
+            &server.uri(),
+            &target,
+            &local_items,
+            ContentKind::Mod,
+            "1.21.4",
+            Some("fabric"),
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            plan.dependencies.is_empty(),
+            "existing local fabric-api mod_id must satisfy dependency without downloading duplicate"
+        );
     }
 }

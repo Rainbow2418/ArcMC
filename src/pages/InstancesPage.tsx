@@ -274,6 +274,12 @@ export function InstancesPage() {
   const selectToTriBool = (val: string): boolean | null =>
     val === 'on' ? true : val === 'off' ? false : null;
 
+  const triStrMode = (val?: string | null): 'inherit' | 'disable' | 'override' => {
+    if (val === null || val === undefined) return 'inherit';
+    if (val === '') return 'disable';
+    return 'override';
+  };
+
   const formatLoaderLabel = (preview: ModpackPreview) => {
     const l = preview.loader;
     if (l.type === 'fabric') return `Fabric ${l.loaderVersion}`;
@@ -623,36 +629,85 @@ export function InstancesPage() {
                 </div>
 
                 <div className="mt-3 grid grid-cols-1 gap-3">
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-[var(--text-secondary)]">
-                      自动直连服务器（输入地址覆盖，留空跟随全局）
-                    </span>
-                    <input
-                      type="text"
-                      placeholder="留空跟随全局（如 play.example.com:25565）"
-                      value={draft.launch?.serverAddress ?? ''}
-                      onChange={(e) =>
-                        updateDraftLaunch({
-                          serverAddress: e.target.value ? e.target.value : null,
-                        })
-                      }
-                      className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 font-mono outline-none"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-[var(--text-secondary)]">自定义游戏窗口标题</span>
-                    <input
-                      type="text"
-                      placeholder="留空跟随全局"
-                      value={draft.launch?.customWindowTitle ?? ''}
-                      onChange={(e) =>
-                        updateDraftLaunch({
-                          customWindowTitle: e.target.value ? e.target.value : null,
-                        })
-                      }
-                      className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
-                    />
-                  </label>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[var(--text-secondary)]">自动直连服务器策略</span>
+                      <select
+                        value={triStrMode(draft.launch?.serverAddress)}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          if (mode === 'inherit') updateDraftLaunch({ serverAddress: null });
+                          else if (mode === 'disable') updateDraftLaunch({ serverAddress: '' });
+                          else
+                            updateDraftLaunch({
+                              serverAddress:
+                                draft.launch?.serverAddress && draft.launch.serverAddress.length > 0
+                                  ? draft.launch.serverAddress
+                                  : ' ',
+                            });
+                        }}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-[var(--text-primary)] outline-none"
+                      >
+                        <option value="inherit">跟随全局设置</option>
+                        <option value="disable">本版本禁用直连（覆盖全局）</option>
+                        <option value="override">指定独立服务器地址</option>
+                      </select>
+                    </label>
+                    {triStrMode(draft.launch?.serverAddress) === 'override' && (
+                      <input
+                        type="text"
+                        placeholder="如 play.example.com:25565"
+                        value={draft.launch?.serverAddress?.trim() ?? ''}
+                        onChange={(e) =>
+                          updateDraftLaunch({
+                            serverAddress: e.target.value || ' ',
+                          })
+                        }
+                        className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 font-mono outline-none"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[var(--text-secondary)]">游戏窗口标题策略</span>
+                      <select
+                        value={triStrMode(draft.launch?.customWindowTitle)}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          if (mode === 'inherit') updateDraftLaunch({ customWindowTitle: null });
+                          else if (mode === 'disable') updateDraftLaunch({ customWindowTitle: '' });
+                          else
+                            updateDraftLaunch({
+                              customWindowTitle:
+                                draft.launch?.customWindowTitle &&
+                                draft.launch.customWindowTitle.length > 0
+                                  ? draft.launch.customWindowTitle
+                                  : ' ',
+                            });
+                        }}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-[var(--text-primary)] outline-none"
+                      >
+                        <option value="inherit">跟随全局设置</option>
+                        <option value="disable">使用 MC 默认标题（覆盖全局）</option>
+                        <option value="override">指定独立窗口标题</option>
+                      </select>
+                    </label>
+                    {triStrMode(draft.launch?.customWindowTitle) === 'override' && (
+                      <input
+                        type="text"
+                        placeholder="输入本版本专用窗口标题"
+                        value={draft.launch?.customWindowTitle?.trim() ?? ''}
+                        onChange={(e) =>
+                          updateDraftLaunch({
+                            customWindowTitle: e.target.value || ' ',
+                          })
+                        }
+                        className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
+                      />
+                    )}
+                  </div>
+
                   <label className="flex flex-col gap-1.5">
                     <span className="text-[var(--text-secondary)]">
                       单版本额外环境变量（每行 KEY=VALUE，同名键覆盖全局）
