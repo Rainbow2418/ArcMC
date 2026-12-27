@@ -61,6 +61,10 @@ export function SettingsPage() {
     startDownloadJava,
     settingsTab,
     setSettingsTab,
+    appUpdate,
+    checkingUpdate,
+    setUpdateModalOpen,
+    checkAppUpdate,
     pushToast,
   } = useAppStore();
 
@@ -282,6 +286,59 @@ export function SettingsPage() {
                 className="h-4 w-4 cursor-pointer"
               />
             </label>
+          </section>
+
+          <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              <ShieldCheck className="h-4 w-4" />
+              关于与软件更新
+            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] p-3.5">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <span>ArcMC</span>
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px]">
+                    {appUpdate ? `v${appUpdate.currentVersion}` : 'v0.1.0'}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs text-[var(--text-secondary)]">
+                  {appUpdate?.hasUpdate
+                    ? `发现新版本 v${appUpdate.latestVersion}，可立即下载覆盖安装。`
+                    : '检查 GitHub Releases 获取最新桌面安装包与更新日志。'}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {appUpdate?.hasUpdate && (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateModalOpen?.(true)}
+                    className="btn-accent rounded-xl px-3.5 py-2 text-xs font-semibold"
+                  >
+                    查看更新
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={() => checkAppUpdate?.(true)}
+                  className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  <span>{checkingUpdate ? '检查中...' : '检查更新'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    api.openExternalUrl('https://github.com/Rainbow2418/ArcMC/releases')
+                  }
+                  className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium hover:border-[var(--accent)]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>查看 Releases</span>
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       )}
@@ -874,6 +931,59 @@ export function SettingsPage() {
                 className="h-4 w-4 cursor-pointer"
               />
             </label>
+          </section>
+
+          <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              <ShieldCheck className="h-4 w-4" />
+              关于与软件更新
+            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] p-3.5">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <span>ArcMC</span>
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px]">
+                    {appUpdate ? `v${appUpdate.currentVersion}` : 'v0.1.0'}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs text-[var(--text-secondary)]">
+                  {appUpdate?.hasUpdate
+                    ? `发现新版本 v${appUpdate.latestVersion}，可立即下载覆盖安装。`
+                    : '检查 GitHub Releases 获取最新桌面安装包与更新日志。'}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {appUpdate?.hasUpdate && (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateModalOpen?.(true)}
+                    className="btn-accent rounded-xl px-3.5 py-2 text-xs font-semibold"
+                  >
+                    查看更新
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={() => checkAppUpdate?.(true)}
+                  className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  <span>{checkingUpdate ? '检查中...' : '检查更新'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    api.openExternalUrl('https://github.com/Rainbow2418/ArcMC/releases')
+                  }
+                  className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium hover:border-[var(--accent)]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>查看 Releases</span>
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       )}

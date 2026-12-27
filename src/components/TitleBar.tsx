@@ -1,5 +1,5 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Download, Minus, Square, Terminal, X } from 'lucide-react';
+import { ArrowUpCircle, Download, Minus, Square, Terminal, X } from 'lucide-react';
 import { isTauriRuntime } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
 
@@ -12,6 +12,8 @@ export function TitleBar() {
     lastExit,
     isMultiplayerActive,
     setCloseConfirmOpen,
+    appUpdate,
+    setUpdateModalOpen,
   } = useAppStore();
 
   const activeDownloads = downloadTasks.filter((t) => t.status === 'running').length;
@@ -58,6 +60,18 @@ export function TitleBar() {
       </div>
 
       <div className="flex items-center gap-1.5">
+        {appUpdate?.hasUpdate && (
+          <button
+            type="button"
+            onClick={() => setUpdateModalOpen(true)}
+            className="flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] transition hover:opacity-90"
+            title={`发现新版本 v${appUpdate.latestVersion}`}
+          >
+            <ArrowUpCircle className="h-3.5 w-3.5" />
+            <span>新版 v{appUpdate.latestVersion}</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setDownloadDrawerOpen(true)}

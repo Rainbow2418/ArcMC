@@ -10,6 +10,7 @@ pub mod minecraft;
 pub mod modpack;
 pub mod multiplayer;
 pub mod server;
+pub mod updater;
 
 use crate::commands::AppState;
 use tauri::menu::{Menu, MenuItem};
@@ -176,6 +177,8 @@ pub fn run() {
             commands::server::ping_minecraft_server,
             commands::server::save_server,
             commands::server::delete_server,
+            commands::updater::check_app_update,
+            commands::updater::download_and_run_installer,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ArcMC")

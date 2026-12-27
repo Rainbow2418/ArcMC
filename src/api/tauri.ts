@@ -5,6 +5,7 @@ import { openUrl as openerOpenUrl } from '@tauri-apps/plugin-opener';
 import type {
   AccountSkinProfile,
   AppConfig,
+  AppUpdateInfo,
   ContentKind,
   ContentUpdateCandidate,
   CrashAnalysis,
@@ -219,6 +220,14 @@ export const api = {
     invoke<ServerPingResult>('ping_minecraft_server', { address }),
   saveServer: (server: SavedServer) => invoke<AppConfig>('save_server', { server }),
   deleteServer: (serverId: string) => invoke<AppConfig>('delete_server', { serverId }),
+
+  checkAppUpdate: () => invoke<AppUpdateInfo>('check_app_update'),
+  downloadAndRunInstaller: (params: {
+    taskId: string;
+    downloadUrl: string;
+    fileName: string;
+    fileSize?: number | null;
+  }) => invoke<string>('download_and_run_installer', params),
 
   importThemeWallpaper: (sourcePath: string) =>
     invoke<AppConfig>('import_theme_wallpaper', { sourcePath }),

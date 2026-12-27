@@ -4,6 +4,7 @@ import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { applyThemeToDocument } from '../styles/themeEngine';
 import type {
   AppConfig,
+  AppUpdateInfo,
   DownloadTaskState,
   GameExitEvent,
   GameLogEvent,
@@ -134,6 +135,12 @@ interface AppStoreValue {
   closeConfirmOpen: boolean;
   setCloseConfirmOpen: (open: boolean) => void;
   confirmForceCloseApp: () => Promise<void>;
+  appUpdate: AppUpdateInfo | null;
+  checkingUpdate: boolean;
+  updateModalOpen: boolean;
+  setUpdateModalOpen: (open: boolean) => void;
+  checkAppUpdate: (manual?: boolean) => Promise<void>;
+  installAppUpdate: () => Promise<void>;
 }
 
 const AppStoreContext = createContext<AppStoreValue | null>(null);
@@ -160,6 +167,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [contentManagerVersionId, setContentManagerVersionId] = useState<string | null>(null);
   const [multiplayerStatus, setMultiplayerStatus] = useState<MultiplayerStatus | null>(null);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const configRef = useRef<AppConfig>(FALLBACK_CONFIG);
   const allowCloseRef = useRef(false);
@@ -216,6 +226,82 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setScanningJava(false);
     }
   }, [pushToast]);
+
+  const checkAppUpdate = useCallback(
+    async (manual = false) => {
+      if (!isTauriRuntime() || typeof api.checkAppUpdate !== 'function') return;
+      setCheckingUpdate(true);
+      try {
+        const info = await api.checkAppUpdate();
+        setAppUpdate(info);
+        if (info.hasUpdate) {
+          if (manual) {
+            setUpdateModalOpen(true);
+          }
+        } else if (manual) {
+          pushToast('info', `当前已是最新版本 (v${info.currentVersion})`);
+        }
+      } catch (e) {
+        if (manual) {
+          pushToast('error', formatError(e));
+        }
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [pushToast],
+  );
+
+  const installAppUpdate = useCallback(async () => {
+    if (!appUpdate?.downloadUrl || !appUpdate.assetName) return;
+    const taskId = `app-update-${Date.now()}`;
+    setUpdateModalOpen(false);
+    setDownloadTasks((prev) => [
+      {
+        taskId,
+        label: `更新至 ArcMC v${appUpdate.latestVersion}`,
+        stage: '准备下载新版安装包...',
+        completedFiles: 0,
+        totalFiles: 1,
+        downloadedBytes: 0,
+        totalBytes: appUpdate.assetSize ?? 0,
+        speedBytesPerSec: 0,
+        status: 'running',
+      },
+      ...prev,
+    ]);
+    setDownloadDrawerOpen(true);
+    try {
+      await api.downloadAndRunInstaller({
+        taskId,
+        downloadUrl: appUpdate.downloadUrl,
+        fileName: appUpdate.assetName,
+        fileSize: appUpdate.assetSize ?? null,
+      });
+      setDownloadTasks((prev) =>
+        prev.map((t) =>
+          t.taskId === taskId ? { ...t, status: 'done', stage: '安装包已启动' } : t,
+        ),
+      );
+      pushToast('success', '新版安装包已启动，请按向导完成覆盖安装');
+    } catch (e) {
+      const msg = formatError(e);
+      const cancelled = msg.includes('取消');
+      setDownloadTasks((prev) =>
+        prev.map((t) =>
+          t.taskId === taskId
+            ? {
+                ...t,
+                status: cancelled ? 'cancelled' : 'error',
+                stage: cancelled ? '已取消' : '下载失败',
+                errorMessage: msg,
+              }
+            : t,
+        ),
+      );
+      pushToast(cancelled ? 'info' : 'error', msg);
+    }
+  }, [appUpdate, pushToast]);
 
   const syncInstanceStatsFromBackend = useCallback(() => {
     if (!isTauriRuntime() || typeof api.getConfig !== 'function') return;
@@ -279,6 +365,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (disposed) return;
       refreshJavas();
+      checkAppUpdate(false);
 
       const u1 = await api.onDownloadProgress((p) => {
         setDownloadTasks((prev) =>
@@ -887,6 +974,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         closeConfirmOpen,
         setCloseConfirmOpen,
         confirmForceCloseApp,
+        appUpdate,
+        checkingUpdate,
+        updateModalOpen,
+        setUpdateModalOpen,
+        checkAppUpdate,
+        installAppUpdate,
       }}
     >
       {children}

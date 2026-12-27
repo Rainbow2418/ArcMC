@@ -263,6 +263,19 @@ export interface StartupLaunchRequest {
   serverAddress?: string | null;
 }
 
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseName: string;
+  releaseNotes: string;
+  publishedAt?: string | null;
+  releaseUrl: string;
+  assetName?: string | null;
+  downloadUrl?: string | null;
+  assetSize?: number | null;
+}
+
 export interface LaunchResponse {
   instance: RunningInstanceInfo;
   javaWarning?: string | null;

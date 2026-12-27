@@ -56,6 +56,7 @@ const initialConfig: AppConfig = {
 
 let latestConfig: AppConfig = initialConfig;
 const mockStartDownloadJava = vi.fn();
+const mockCheckAppUpdate = vi.fn();
 
 vi.mock('../store/appStore', () => ({
   useAppStore: () => {
@@ -72,6 +73,10 @@ vi.mock('../store/appStore', () => ({
       refreshJavas: vi.fn(),
       refreshLocalVersions: vi.fn(),
       startDownloadJava: mockStartDownloadJava,
+      appUpdate: null,
+      checkingUpdate: false,
+      checkAppUpdate: mockCheckAppUpdate,
+      setUpdateModalOpen: vi.fn(),
       pushToast: vi.fn(),
     };
   },
@@ -134,5 +139,12 @@ describe('SettingsPage customEnv textarea editing', () => {
     const autoDlCheckbox = screen.getByLabelText(/缺少兼容 Java 时启动自动下载/i);
     fireEvent.click(autoDlCheckbox);
     expect(latestConfig.java.autoDownload).toBe(false);
+  });
+
+  it('triggers manual GitHub update check from About section', () => {
+    mockCheckAppUpdate.mockClear();
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /检查更新/i }));
+    expect(mockCheckAppUpdate).toHaveBeenCalledWith(true);
   });
 });

@@ -7,6 +7,7 @@ pub mod modpack;
 pub mod multiplayer;
 pub mod server;
 pub mod theme;
+pub mod updater;
 pub mod versions;
 
 use crate::config::models::default_app_data_dir;
