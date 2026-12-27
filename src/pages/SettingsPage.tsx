@@ -1,0 +1,472 @@
+import {
+  Cpu,
+  ExternalLink,
+  FolderOpen,
+  HardDrive,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import { api, formatError } from '../api/tauri';
+import { useAppStore } from '../store/appStore';
+import type { DownloadSource, MicrosoftOAuthMode, PostLaunchAction } from '../types/launcher';
+
+export function SettingsPage() {
+  const {
+    config,
+    updateConfig,
+    hostMemory,
+    javas,
+    scanningJava,
+    refreshJavas,
+    refreshLocalVersions,
+    pushToast,
+  } = useAppStore();
+
+  const handleBrowseMcDir = async () => {
+    const picked = await api.pickDirectory('选择 .minecraft 游戏根目录');
+    if (!picked) return;
+    await updateConfig({ ...config, minecraftDir: picked });
+    await refreshLocalVersions();
+    pushToast('success', '已切换 .minecraft 目录并重新扫描版本');
+  };
+
+  const handleAddManualJava = async () => {
+    const picked = await api.pickJavaExecutable();
+    if (!picked) return;
+    try {
+      const info = await api.probeJavaPath(picked);
+      const nextExtras = Array.from(new Set([...config.java.extraJavaPaths, info.path]));
+      await updateConfig({
+        ...config,
+        java: {
+          ...config.java,
+          customJavaPath: info.path,
+          extraJavaPaths: nextExtras,
+        },
+      });
+      await refreshJavas();
+      pushToast('success', `已添加 Java ${info.majorVersion} (${info.fullVersion})`);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  };
+
+  const maxSelectableRam = Math.max(2048, Math.floor((hostMemory.totalMb * 0.85) / 512) * 512);
+
+  return (
+    <div className="flex flex-col gap-6 pb-10">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">全局设置</h1>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          配置游戏根目录、本机 Java 环境、内存分配、版本隔离、下载镜像与微软正版 OAuth 参数。
+        </p>
+      </div>
+
+      {/* Minecraft Directory & Version Isolation */}
+      <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+          <HardDrive className="h-4 w-4" />
+          游戏目录与版本隔离
+        </h2>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={config.minecraftDir}
+            onChange={(e) => updateConfig({ ...config, minecraftDir: e.target.value })}
+            className="selectable flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
+          />
+          <button
+            type="button"
+            onClick={handleBrowseMcDir}
+            className="rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium transition hover:border-[var(--accent)]"
+          >
+            选择目录
+          </button>
+          <button
+            type="button"
+            onClick={() => api.openPathInExplorer(config.minecraftDir)}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium transition hover:border-[var(--accent)]"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            打开目录
+          </button>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3.5">
+          <div>
+            <div className="text-sm font-medium">全局开启版本隔离</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              开启后每个版本的存档、Mod、配置独立存放在 versions/&lt;版本名&gt;/ 下（单版本可单独覆盖）
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={config.versionIsolation}
+            onChange={(e) => updateConfig({ ...config, versionIsolation: e.target.checked })}
+            className="h-4 w-4 cursor-pointer"
+          />
+        </label>
+      </section>
+
+      {/* Java Auto Scanner */}
+      <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            <Cpu className="h-4 w-4" />
+            本机 Java 环境（已发现 {javas.length} 个）
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAddManualJava}
+              className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium transition hover:border-[var(--accent)]"
+            >
+              手动添加 Java
+            </button>
+            <button
+              type="button"
+              onClick={refreshJavas}
+              disabled={scanningJava}
+              className="btn-accent flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${scanningJava ? 'animate-spin' : ''}`} />
+              <span>{scanningJava ? '扫描中...' : '重新扫描本机 Java'}</span>
+            </button>
+          </div>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3">
+          <div>
+            <div className="text-sm font-medium">按 Minecraft 版本自动匹配最佳 Java</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              推荐开启：自动为 1.20.5+ 选 Java 21、1.17–1.20.4 选 Java 17、旧版选 Java 8
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={config.java.autoSelect}
+            onChange={(e) =>
+              updateConfig({
+                ...config,
+                java: { ...config.java, autoSelect: e.target.checked },
+              })
+            }
+            className="h-4 w-4 cursor-pointer"
+          />
+        </label>
+
+        <div className="flex flex-col gap-2">
+          {javas.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-secondary)]">
+              未检测到本机 Java，请点击「重新扫描」或「手动添加 Java」。
+            </div>
+          ) : (
+            javas.map((j) => {
+              const selected = !config.java.autoSelect && config.java.customJavaPath === j.path;
+              return (
+                <button
+                  key={j.path}
+                  type="button"
+                  onClick={() =>
+                    updateConfig({
+                      ...config,
+                      java: { ...config.java, autoSelect: false, customJavaPath: j.path },
+                    })
+                  }
+                  className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
+                    selected
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[var(--border-subtle)] hover:border-[var(--accent)]/60'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <span>Java {j.majorVersion}</span>
+                      <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] font-normal">
+                        {j.fullVersion}
+                      </span>
+                      <span className="text-xs font-normal text-[var(--text-secondary)]">
+                        {j.vendor} · {j.is64bit ? '64-bit' : '32-bit'}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                      {j.path}
+                    </div>
+                  </div>
+                  {selected && (
+                    <span className="ml-3 shrink-0 text-xs font-semibold text-[var(--accent)]">
+                      已手动指定
+                    </span>
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </section>
+
+      {/* Memory & JVM Args */}
+      <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            自定义内存与 JVM 参数
+          </h2>
+          <span className="text-xs text-[var(--text-secondary)]">
+            本机总内存 {(hostMemory.totalMb / 1024).toFixed(1)} GB · 当前可用{' '}
+            {(hostMemory.availableMb / 1024).toFixed(1)} GB · 推荐最大 {hostMemory.recommendedMaxMb}{' '}
+            MB
+          </span>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3">
+          <div>
+            <div className="text-sm font-medium">自动分配内存</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              启动时自动按系统可用内存安全分配（当前推荐最大 {hostMemory.recommendedMaxMb} MB）
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={config.memory.autoAllocate}
+            onChange={(e) =>
+              updateConfig({
+                ...config,
+                memory: { ...config.memory, autoAllocate: e.target.checked },
+              })
+            }
+            className="h-4 w-4 cursor-pointer"
+          />
+        </label>
+
+        {!config.memory.autoAllocate && (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <label className="flex flex-col gap-2 text-xs">
+              <div className="flex justify-between">
+                <span className="font-medium">最小堆内存 (-Xms)</span>
+                <span className="font-mono">{config.memory.minMb} MB</span>
+              </div>
+              <input
+                type="range"
+                min={512}
+                max={config.memory.maxMb}
+                step={256}
+                value={config.memory.minMb}
+                onChange={(e) =>
+                  updateConfig({
+                    ...config,
+                    memory: { ...config.memory, minMb: Number(e.target.value) },
+                  })
+                }
+              />
+            </label>
+
+            <label className="flex flex-col gap-2 text-xs">
+              <div className="flex justify-between">
+                <span className="font-medium">最大堆内存 (-Xmx)</span>
+                <span className="font-mono">{config.memory.maxMb} MB</span>
+              </div>
+              <input
+                type="range"
+                min={1024}
+                max={maxSelectableRam}
+                step={256}
+                value={config.memory.maxMb}
+                onChange={(e) => {
+                  const maxMb = Number(e.target.value);
+                  updateConfig({
+                    ...config,
+                    memory: {
+                      ...config.memory,
+                      maxMb,
+                      minMb: Math.min(config.memory.minMb, maxMb),
+                    },
+                  });
+                }}
+              />
+            </label>
+          </div>
+        )}
+
+        <label className="flex flex-col gap-1.5 text-xs">
+          <span className="font-medium text-[var(--text-secondary)]">
+            额外 JVM 参数（空格分隔，可选）
+          </span>
+          <input
+            type="text"
+            placeholder="例如：-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions"
+            value={config.memory.extraJvmArgs}
+            onChange={(e) =>
+              updateConfig({
+                ...config,
+                memory: { ...config.memory, extraJvmArgs: e.target.value },
+              })
+            }
+            className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+          />
+        </label>
+      </section>
+
+      {/* Download Mirror & Post Launch */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            下载源与并发
+          </h2>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                ['bmclapi', 'BMCLAPI 镜像（推荐）', '国内高速下载，失败自动回退官方源'],
+                ['official', 'Mojang 官方源', '直连官方及 Maven 源'],
+              ] as [DownloadSource, string, string][]
+            ).map(([val, title, desc]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() =>
+                  updateConfig({
+                    ...config,
+                    download: { ...config.download, source: val },
+                  })
+                }
+                className={`rounded-xl border p-3 text-left transition ${
+                  config.download.source === val
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-subtle)] hover:bg-white/5'
+                }`}
+              >
+                <div className="text-xs font-semibold">{title}</div>
+                <div className="mt-1 text-[11px] text-[var(--text-secondary)]">{desc}</div>
+              </button>
+            ))}
+          </div>
+
+          <label className="flex flex-col gap-2 text-xs">
+            <div className="flex justify-between">
+              <span className="font-medium">最大并发下载线程</span>
+              <span className="font-mono">{config.download.concurrency}</span>
+            </div>
+            <input
+              type="range"
+              min={8}
+              max={64}
+              step={4}
+              value={config.download.concurrency}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  download: { ...config.download, concurrency: Number(e.target.value) },
+                })
+              }
+            />
+          </label>
+        </section>
+
+        <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            启动后启动器行为
+          </h2>
+          <div className="flex flex-col gap-2">
+            {(
+              [
+                ['keepOpen', '保持窗口打开（便于查看日志）'],
+                ['minimize', '启动游戏后最小化启动器'],
+                ['hideUntilExit', '隐藏窗口直到游戏退出后恢复'],
+              ] as [PostLaunchAction, string][]
+            ).map(([val, label]) => (
+              <label
+                key={val}
+                className="flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs"
+              >
+                <input
+                  type="radio"
+                  name="postLaunch"
+                  checked={config.postLaunch === val}
+                  onChange={() => updateConfig({ ...config, postLaunch: val })}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Microsoft OAuth Settings */}
+      <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            <ShieldCheck className="h-4 w-4" />
+            微软正版登录 OAuth 配置
+          </h2>
+          <button
+            type="button"
+            onClick={() => api.openExternalUrl('https://aka.ms/mce-reviewappid')}
+            className="flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline"
+          >
+            <span>Mojang 白名单审核入口 (aka.ms/mce-reviewappid)</span>
+            <ExternalLink className="h-3 w-3" />
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
+          提示：Mojang 要求用于正版登录的 Azure Entra 应用 Client ID 必须通过官方白名单审核，否则换取 MC 令牌时会返回 403。离线与第三方外置登录无需此项配置。
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-xs">
+            <span className="font-medium">Azure 应用 Client ID</span>
+            <input
+              type="text"
+              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              value={config.microsoft.clientId}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  microsoft: { ...config.microsoft, clientId: e.target.value.trim() },
+                })
+              }
+              className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs">
+            <span className="font-medium">OAuth 登录流程</span>
+            <select
+              value={config.microsoft.oauthMode}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  microsoft: {
+                    ...config.microsoft,
+                    oauthMode: e.target.value as MicrosoftOAuthMode,
+                  },
+                })
+              }
+              className="rounded-xl border border-[var(--border-subtle)] bg-[#0f172a] px-3.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            >
+              <option value="deviceCode">Device Code Flow（设备码登录，无需回调端口）</option>
+              <option value="authCodePkce">Authorization Code + PKCE（浏览器本地回调）</option>
+            </select>
+          </label>
+        </div>
+
+        {config.microsoft.oauthMode === 'authCodePkce' && (
+          <label className="flex flex-col gap-1.5 text-xs">
+            <span className="font-medium">Redirect URI（需与 Azure 后台登记完全一致）</span>
+            <input
+              type="text"
+              value={config.microsoft.redirectUri}
+              onChange={(e) =>
+                updateConfig({
+                  ...config,
+                  microsoft: { ...config.microsoft, redirectUri: e.target.value.trim() },
+                })
+              }
+              className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,415 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { api, formatError, isTauriRuntime } from '../api/tauri';
+import { applyThemeToDocument } from '../styles/themeEngine';
+import type {
+  AppConfig,
+  DownloadTaskState,
+  GameExitEvent,
+  GameLogEvent,
+  HostMemoryInfo,
+  JavaInstallation,
+  LoaderSelection,
+  LocalVersionSummary,
+  NavTab,
+  RunningInstanceInfo,
+  ThemeConfig,
+} from '../types/launcher';
+
+export interface ToastItem {
+  id: string;
+  kind: 'info' | 'success' | 'error';
+  message: string;
+}
+
+const FALLBACK_CONFIG: AppConfig = {
+  minecraftDir: 'C:\\Users\\Player\\AppData\\Roaming\\.minecraft',
+  versionIsolation: true,
+  selectedVersion: null,
+  activeAccountId: null,
+  accounts: [],
+  download: { source: 'bmclapi', concurrency: 32, maxRetries: 3 },
+  java: { autoSelect: true, customJavaPath: null, extraJavaPaths: [] },
+  memory: { autoAllocate: true, minMb: 1024, maxMb: 4096, extraJvmArgs: '' },
+  microsoft: {
+    clientId: '',
+    oauthMode: 'deviceCode',
+    redirectUri: 'http://127.0.0.1:25566/callback',
+  },
+  postLaunch: 'keepOpen',
+  theme: {
+    presetId: 'midnight',
+    mode: 'dark',
+    accentColor: '#38bdf8',
+    backgroundImage: null,
+    backgroundBlur: 12,
+    backgroundDim: 0.55,
+    surfaceAlpha: 0.78,
+  },
+  instanceOverrides: {},
+};
+
+interface AppStoreValue {
+  config: AppConfig;
+  loading: boolean;
+  activeTab: NavTab;
+  setActiveTab: (tab: NavTab) => void;
+  hostMemory: HostMemoryInfo;
+  javas: JavaInstallation[];
+  scanningJava: boolean;
+  localVersions: LocalVersionSummary[];
+  downloadTasks: DownloadTaskState[];
+  downloadDrawerOpen: boolean;
+  setDownloadDrawerOpen: (v: boolean) => void;
+  consoleDrawerOpen: boolean;
+  setConsoleDrawerOpen: (v: boolean) => void;
+  runningGames: RunningInstanceInfo[];
+  gameLogs: GameLogEvent[];
+  lastExit: GameExitEvent | null;
+  clearGameLogs: () => void;
+  toasts: ToastItem[];
+  pushToast: (kind: ToastItem['kind'], message: string) => void;
+  updateConfig: (next: AppConfig) => Promise<void>;
+  replaceConfigLocal: (next: AppConfig) => void;
+  updateTheme: (patch: Partial<ThemeConfig>) => Promise<void>;
+  pickWallpaper: () => Promise<void>;
+  clearWallpaper: () => Promise<void>;
+  refreshJavas: () => Promise<void>;
+  refreshLocalVersions: () => Promise<void>;
+  startInstallVersion: (params: {
+    mcVersion: string;
+    customVersionId: string;
+    loader: LoaderSelection;
+  }) => Promise<void>;
+  cancelDownload: (taskId: string) => Promise<void>;
+  launchVersion: (versionId: string) => Promise<void>;
+  killRunningGame: (instanceId: string) => Promise<void>;
+}
+
+const AppStoreContext = createContext<AppStoreValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [config, setConfig] = useState<AppConfig>(FALLBACK_CONFIG);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [hostMemory, setHostMemory] = useState<HostMemoryInfo>({
+    totalMb: 16384,
+    availableMb: 10240,
+    recommendedMaxMb: 4096,
+  });
+  const [javas, setJavas] = useState<JavaInstallation[]>([]);
+  const [scanningJava, setScanningJava] = useState(false);
+  const [localVersions, setLocalVersions] = useState<LocalVersionSummary[]>([]);
+  const [downloadTasks, setDownloadTasks] = useState<DownloadTaskState[]>([]);
+  const [downloadDrawerOpen, setDownloadDrawerOpen] = useState(false);
+  const [consoleDrawerOpen, setConsoleDrawerOpen] = useState(false);
+  const [runningGames, setRunningGames] = useState<RunningInstanceInfo[]>([]);
+  const [gameLogs, setGameLogs] = useState<GameLogEvent[]>([]);
+  const [lastExit, setLastExit] = useState<GameExitEvent | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const pushToast = useCallback((kind: ToastItem['kind'], message: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, kind, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  // Apply theme CSS vars immediately whenever config.theme changes + watch system theme changes
+  useEffect(() => {
+    applyThemeToDocument(config.theme);
+    if (config.theme.mode === 'system' && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const handler = () => applyThemeToDocument(config.theme);
+      mq.addEventListener('change', handler);
+      return () => mq.removeEventListener('change', handler);
+    }
+  }, [config.theme]);
+
+  const refreshLocalVersions = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const list = await api.listLocalVersions();
+      setLocalVersions(list);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  }, [pushToast]);
+
+  const refreshJavas = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    setScanningJava(true);
+    try {
+      const found = await api.scanJavas();
+      setJavas(found);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    } finally {
+      setScanningJava(false);
+    }
+  }, [pushToast]);
+
+  // Initial bootstrap + Tauri event subscriptions
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      setLoading(false);
+      return;
+    }
+
+    let unsubProgress: (() => void) | undefined;
+    let unsubLog: (() => void) | undefined;
+    let unsubExit: (() => void) | undefined;
+
+    (async () => {
+      try {
+        const [cfg, mem, versions, running] = await Promise.all([
+          api.getConfig(),
+          api.getHostMemory(),
+          api.listLocalVersions(),
+          api.listRunningGames(),
+        ]);
+        setConfig(cfg);
+        setHostMemory(mem);
+        setLocalVersions(versions);
+        setRunningGames(running);
+      } catch (e) {
+        pushToast('error', `初始化加载失败: ${formatError(e)}`);
+      } finally {
+        setLoading(false);
+      }
+
+      refreshJavas();
+
+      unsubProgress = await api.onDownloadProgress((p) => {
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === p.taskId
+              ? {
+                  ...t,
+                  stage: p.stage,
+                  completedFiles: p.completedFiles,
+                  totalFiles: p.totalFiles,
+                  downloadedBytes: p.downloadedBytes,
+                  totalBytes: p.totalBytes,
+                  speedBytesPerSec: p.speedBytesPerSec,
+                }
+              : t,
+          ),
+        );
+      });
+
+      unsubLog = await api.onGameLog((ev) => {
+        setGameLogs((prev) => {
+          const next = prev.length >= 1500 ? prev.slice(prev.length - 1200) : prev;
+          return [...next, ev];
+        });
+      });
+
+      unsubExit = await api.onGameExit((ev) => {
+        setRunningGames((prev) => prev.filter((r) => r.instanceId !== ev.instanceId));
+        setLastExit(ev);
+        if (ev.crashed) {
+          pushToast('error', `游戏异常退出 (退出码 ${ev.exitCode ?? '未知'})，请查看实时日志`);
+          setConsoleDrawerOpen(true);
+        } else {
+          pushToast('info', '游戏已正常退出');
+        }
+      });
+    })();
+
+    return () => {
+      unsubProgress?.();
+      unsubLog?.();
+      unsubExit?.();
+    };
+  }, [pushToast, refreshJavas]);
+
+  const updateConfig = useCallback(
+    async (next: AppConfig) => {
+      setConfig(next);
+      if (!isTauriRuntime()) return;
+      try {
+        const saved = await api.saveConfig(next);
+        setConfig(saved);
+      } catch (e) {
+        pushToast('error', `保存设置失败: ${formatError(e)}`);
+      }
+    },
+    [pushToast],
+  );
+
+  const replaceConfigLocal = useCallback((next: AppConfig) => {
+    setConfig(next);
+  }, []);
+
+  const updateTheme = useCallback(
+    async (patch: Partial<ThemeConfig>) => {
+      const next: AppConfig = {
+        ...config,
+        theme: { ...config.theme, ...patch },
+      };
+      await updateConfig(next);
+    },
+    [config, updateConfig],
+  );
+
+  const pickWallpaper = useCallback(async () => {
+    try {
+      const file = await api.pickWallpaperImage();
+      if (!file) return;
+      const updated = await api.importThemeWallpaper(file);
+      setConfig(updated);
+      pushToast('success', '已更新自定义背景壁纸');
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  }, [pushToast]);
+
+  const clearWallpaper = useCallback(async () => {
+    try {
+      const updated = await api.clearThemeWallpaper();
+      setConfig(updated);
+      pushToast('info', '已清除自定义壁纸');
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
+  }, [pushToast]);
+
+  const startInstallVersion = useCallback(
+    async (params: {
+      mcVersion: string;
+      customVersionId: string;
+      loader: LoaderSelection;
+    }) => {
+      const taskId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setDownloadTasks((prev) => [
+        {
+          taskId,
+          label: params.customVersionId,
+          stage: '准备安装清单...',
+          completedFiles: 0,
+          totalFiles: 0,
+          downloadedBytes: 0,
+          totalBytes: 0,
+          speedBytesPerSec: 0,
+          status: 'running',
+        },
+        ...prev,
+      ]);
+      setDownloadDrawerOpen(true);
+
+      try {
+        const installedId = await api.installGameVersion({ taskId, ...params });
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId ? { ...t, status: 'done', stage: '安装完成' } : t,
+          ),
+        );
+        pushToast('success', `版本 ${installedId} 安装完成！`);
+        await refreshLocalVersions();
+        const nextCfg = { ...config, selectedVersion: installedId };
+        await updateConfig(nextCfg);
+      } catch (e) {
+        const msg = formatError(e);
+        const cancelled = msg.includes('取消');
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId
+              ? {
+                  ...t,
+                  status: cancelled ? 'cancelled' : 'error',
+                  stage: cancelled ? '已取消' : '安装失败',
+                  errorMessage: msg,
+                }
+              : t,
+          ),
+        );
+        pushToast(cancelled ? 'info' : 'error', msg);
+      }
+    },
+    [config, pushToast, refreshLocalVersions, updateConfig],
+  );
+
+  const cancelDownload = useCallback(async (taskId: string) => {
+    if (!isTauriRuntime()) return;
+    await api.cancelDownloadTask(taskId);
+  }, []);
+
+  const launchVersion = useCallback(
+    async (versionId: string) => {
+      setLastExit(null);
+      setGameLogs([]);
+      try {
+        const info = await api.launchGame(versionId);
+        setRunningGames((prev) => [...prev, info]);
+        pushToast('success', `正在启动 ${versionId} (PID ${info.pid})`);
+      } catch (e) {
+        pushToast('error', formatError(e));
+      }
+    },
+    [pushToast],
+  );
+
+  const killRunningGame = useCallback(
+    async (instanceId: string) => {
+      try {
+        await api.killGameInstance(instanceId);
+        setRunningGames((prev) => prev.filter((r) => r.instanceId !== instanceId));
+        pushToast('info', '已结束游戏进程');
+      } catch (e) {
+        pushToast('error', formatError(e));
+      }
+    },
+    [pushToast],
+  );
+
+  const clearGameLogs = useCallback(() => {
+    setGameLogs([]);
+    setLastExit(null);
+  }, []);
+
+  return (
+    <AppStoreContext.Provider
+      value={{
+        config,
+        loading,
+        activeTab,
+        setActiveTab,
+        hostMemory,
+        javas,
+        scanningJava,
+        localVersions,
+        downloadTasks,
+        downloadDrawerOpen,
+        setDownloadDrawerOpen,
+        consoleDrawerOpen,
+        setConsoleDrawerOpen,
+        runningGames,
+        gameLogs,
+        lastExit,
+        clearGameLogs,
+        toasts,
+        pushToast,
+        updateConfig,
+        replaceConfigLocal,
+        updateTheme,
+        pickWallpaper,
+        clearWallpaper,
+        refreshJavas,
+        refreshLocalVersions,
+        startInstallVersion,
+        cancelDownload,
+        launchVersion,
+        killRunningGame,
+      }}
+    >
+      {children}
+    </AppStoreContext.Provider>
+  );
+}
+
+export function useAppStore(): AppStoreValue {
+  const ctx = useContext(AppStoreContext);
+  if (!ctx) throw new Error('useAppStore must be used inside AppProvider');
+  return ctx;
+}
