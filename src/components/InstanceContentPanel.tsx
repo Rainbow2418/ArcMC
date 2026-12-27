@@ -460,13 +460,13 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
     item: LocalContentItem,
     upd?: ContentUpdateCandidate,
   ) => (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex shrink-0 items-center justify-end gap-1.5">
       {upd && (
         <button
           type="button"
           disabled={updatingFile === item.fileName}
           onClick={() => handleApplyUpdate(upd)}
-          className="btn-accent rounded-lg px-2 py-1 text-[11px] font-semibold"
+          className="btn-accent whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold"
         >
           {updatingFile === item.fileName
             ? '更新中...'
@@ -476,7 +476,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
       <button
         type="button"
         onClick={() => handleToggle(item)}
-        className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--accent)]"
+        className="whitespace-nowrap rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--accent)]"
       >
         {item.enabled ? '禁用' : '启用'}
       </button>
@@ -495,13 +495,18 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
     hit: RemoteContentHit,
     expanded: boolean,
     row = false,
+    alignEnd = false,
   ) => (
-    <div className={`flex shrink-0 ${row ? 'items-center gap-1.5' : 'flex-col gap-1'}`}>
+    <div
+      className={`flex shrink-0 ${
+        row ? `items-center gap-1.5 ${alignEnd ? 'justify-end' : ''}` : 'flex-col gap-1'
+      }`}
+    >
       <button
         type="button"
         disabled={installingId === hit.projectId}
         onClick={() => handleQuickInstall(hit)}
-        className="btn-accent flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold"
+        className="btn-accent flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold"
       >
         {installingId === hit.projectId ? (
           <Loader2 className="h-3 w-3 animate-spin" />
@@ -513,7 +518,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
       <button
         type="button"
         onClick={() => handleExpandVersions(hit)}
-        className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent)]"
+        className="shrink-0 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent)]"
       >
         {expanded ? '收起版本' : '选版本'}
       </button>
@@ -736,55 +741,63 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                 );
               })}
             </div>
-          ) : localViewMode === 'details' ? (
-            <div key="local-details" className="tab-panel-enter flex flex-col">
-              <div className="grid grid-cols-[1fr_100px_180px_auto] items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
-                <span>名称</span>
-                <span>版本</span>
-                <span>文件与大小</span>
-                <span className="text-right">操作</span>
-              </div>
-              <div className="divide-y divide-[var(--border-subtle)]/60">
-                {filteredLocal.map((item) => {
-                  const upd = updates[item.fileName];
-                  return (
-                    <div
-                      key={item.fileName}
-                      className={`grid grid-cols-[1fr_100px_180px_auto] items-center gap-3 px-3 py-2.5 transition ${
-                        item.enabled ? '' : 'opacity-65'
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold">
-                          {item.zhTitle || item.displayName}
-                        </span>
-                        {item.zhTitle && (
-                          <span className="truncate text-[10px] text-[var(--text-secondary)]">
-                            {item.displayName}
-                          </span>
-                        )}
-                        {!item.enabled && (
-                          <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
-                            已禁用
-                          </span>
-                        )}
-                      </div>
-                      <span className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
-                        {item.version || '-'}
-                      </span>
-                      <span
-                        title={item.fileName}
-                        className="truncate font-mono text-[10px] text-[var(--text-secondary)]"
+          ) : localViewMode === 'details' ? (() => {
+            const hasLocalUpdates = filteredLocal.some((item) => Boolean(updates[item.fileName]));
+            const localDetailsCols = hasLocalUpdates
+              ? 'grid-cols-[minmax(0,1fr)_100px_180px_210px]'
+              : 'grid-cols-[minmax(0,1fr)_100px_180px_96px]';
+            return (
+              <div key="local-details" className="tab-panel-enter flex flex-col">
+                <div
+                  className={`grid ${localDetailsCols} items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold text-[var(--text-secondary)]`}
+                >
+                  <span>名称</span>
+                  <span>版本</span>
+                  <span>文件与大小</span>
+                  <span className="text-right">操作</span>
+                </div>
+                <div className="divide-y divide-[var(--border-subtle)]/60">
+                  {filteredLocal.map((item) => {
+                    const upd = updates[item.fileName];
+                    return (
+                      <div
+                        key={item.fileName}
+                        className={`grid ${localDetailsCols} items-center gap-3 px-3 py-2.5 transition ${
+                          item.enabled ? '' : 'opacity-65'
+                        }`}
                       >
-                        {item.fileName} · {formatSize(item.sizeBytes)}
-                      </span>
-                      {renderLocalActions(item, upd)}
-                    </div>
-                  );
-                })}
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold">
+                            {item.zhTitle || item.displayName}
+                          </span>
+                          {item.zhTitle && (
+                            <span className="truncate text-[10px] text-[var(--text-secondary)]">
+                              {item.displayName}
+                            </span>
+                          )}
+                          {!item.enabled && (
+                            <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                              已禁用
+                            </span>
+                          )}
+                        </div>
+                        <span className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                          {item.version || '-'}
+                        </span>
+                        <span
+                          title={item.fileName}
+                          className="truncate font-mono text-[10px] text-[var(--text-secondary)]"
+                        >
+                          {item.fileName} · {formatSize(item.sizeBytes)}
+                        </span>
+                        {renderLocalActions(item, upd)}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ) : localViewMode === 'content' ? (
+            );
+          })() : localViewMode === 'content' ? (
             <div
               key="local-content"
               className="tab-panel-enter grid grid-cols-1 gap-3 lg:grid-cols-2"
@@ -1159,10 +1172,10 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                 </div>
               ) : remoteViewMode === 'details' ? (
                 <div key="remote-details" className="tab-panel-enter flex flex-col">
-                  <div className="grid grid-cols-[1fr_110px_100px_auto] items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  <div className="grid grid-cols-[minmax(0,1fr)_110px_104px_156px] items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
                     <span>名称与简介</span>
                     <span>作者</span>
-                    <span>下载量</span>
+                    <span className="text-right">下载量</span>
                     <span className="text-right">操作</span>
                   </div>
                   <div className="divide-y divide-[var(--border-subtle)]/60">
@@ -1173,7 +1186,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                       const showRankBadge = !query.trim() && sortBy !== 'relevance';
                       return (
                         <div key={`${vKey}-${idx}`} className="flex flex-col gap-2 px-3 py-2.5">
-                          <div className="grid grid-cols-[1fr_110px_100px_auto] items-center gap-3">
+                          <div className="grid grid-cols-[minmax(0,1fr)_110px_104px_156px] items-center gap-3">
                             <div className="flex min-w-0 items-center gap-2.5">
                               {hit.iconUrl ? (
                                 <img
@@ -1216,10 +1229,10 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                             <span className="truncate text-[11px] text-[var(--text-secondary)]">
                               {hit.author || '-'}
                             </span>
-                            <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                            <span className="text-right font-mono tabular-nums text-[11px] text-[var(--text-secondary)]">
                               {hit.downloads.toLocaleString()}
                             </span>
-                            {renderRemoteActions(hit, expanded, true)}
+                            {renderRemoteActions(hit, expanded, true, true)}
                           </div>
                           {expanded && renderExpandedVersions(hit, vers)}
                         </div>

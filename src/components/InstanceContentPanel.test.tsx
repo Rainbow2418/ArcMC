@@ -202,8 +202,11 @@ describe('InstanceContentPanel', () => {
     // Switch remote view density to 详细信息 and back to 大图标
     fireEvent.click(screen.getByRole('button', { name: /查看/i }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /详细信息/i }));
-    expect(screen.getByText('名称与简介')).toBeInTheDocument();
-    expect(screen.getByText('jellysquid3')).toBeInTheDocument();
+    const remoteHeader = screen.getByText('名称与简介').closest('div');
+    const remoteAuthorCell = screen.getByText('jellysquid3').closest('div');
+    expect(remoteHeader?.className).toContain('grid-cols-[minmax(0,1fr)_110px_104px_156px]');
+    expect(remoteAuthorCell?.className).toContain('grid-cols-[minmax(0,1fr)_110px_104px_156px]');
+    expect(remoteHeader?.className).not.toContain('_auto]');
 
     fireEvent.click(screen.getByRole('button', { name: /查看/i }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /大图标/i }));
@@ -225,6 +228,10 @@ describe('InstanceContentPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /已安装/i }));
     fireEvent.click(screen.getByRole('button', { name: /查看/i }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /详细信息/i }));
-    expect(screen.getByText('文件与大小')).toBeInTheDocument();
+    const localHeader = screen.getByText('文件与大小').closest('div');
+    const localRow = screen.getByText(/sodium-0\.6\.5\.jar · /).closest('div');
+    expect(localHeader?.className).toContain('grid-cols-[minmax(0,1fr)_100px_180px_96px]');
+    expect(localRow?.className).toContain('grid-cols-[minmax(0,1fr)_100px_180px_96px]');
+    expect(localHeader?.className).not.toContain('_auto]');
   });
 });
