@@ -1,5 +1,6 @@
 import { ChevronDown, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface ViewModeOption<T extends string> {
   id: T;
@@ -53,20 +54,62 @@ export function ViewModeMenu<T extends string>({
   align = 'right',
 }: ViewModeMenuProps<T>) {
   const [open, setOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left?: number; right?: number } | null>(
+    null,
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const menuId = useId();
 
   const activeOption = options.find((o) => o.id === value) ?? options[0];
   const ActiveIcon = activeOption?.icon;
 
+  const updatePosition = useCallback(() => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const menuHeight = menuRef.current?.offsetHeight || 200;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow < menuHeight + 12 && rect.top > menuHeight + 12
+        ? Math.max(8, rect.top - menuHeight - 6)
+        : rect.bottom + 6;
+    if (align === 'right') {
+      setMenuPos({
+        top,
+        right: Math.max(8, window.innerWidth - rect.right),
+      });
+    } else {
+      setMenuPos({
+        top,
+        left: Math.max(8, rect.left),
+      });
+    }
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuPos(null);
+      return;
+    }
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, updatePosition]);
+
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
+      const target = e.target as Node;
+      if (containerRef.current?.contains(target) || menuRef.current?.contains(target)) {
+        return;
       }
+      setOpen(false);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -147,56 +190,63 @@ export function ViewModeMenu<T extends string>({
         />
       </button>
 
-      {open && (
-        <div
-          id={menuId}
-          role="menu"
-          aria-label="切换查看方式"
-          className={`glass-panel menu-pop-enter absolute top-full z-30 mt-1.5 min-w-[188px] rounded-xl p-1.5 shadow-2xl ${
-            align === 'right' ? 'right-0' : 'left-0'
-          }`}
-        >
-          {options.map((opt, idx) => {
-            const selected = opt.id === value;
-            const Icon = opt.icon;
-            return (
-              <button
-                key={opt.id}
-                ref={(el) => {
-                  itemRefs.current[idx] = el;
-                }}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                onClick={() => {
-                  onChange(opt.id);
-                  setOpen(false);
-                  triggerRef.current?.focus();
-                }}
-                onKeyDown={(e) => handleItemKeyDown(e, idx)}
-                className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
-                  selected
-                    ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
-                    : 'text-[var(--text-primary)] hover:bg-white/10'
-                }`}
-              >
-                <span className="flex w-3 shrink-0 items-center justify-center">
-                  {selected && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-                  )}
-                </span>
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="flex-1 truncate">{opt.label}</span>
-                {opt.hint && (
-                  <span className="ml-2 text-[10px] text-[var(--text-secondary)]">
-                    {opt.hint}
+      {open &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={menuId}
+            role="menu"
+            aria-label="切换查看方式"
+            style={{
+              top: menuPos.top,
+              left: menuPos.left,
+              right: menuPos.right,
+            }}
+            className="menu-pop-enter fixed z-[60] min-w-[196px] rounded-xl border border-[var(--border-subtle)] bg-[rgba(var(--surface-elevated-rgb),0.96)] p-1.5 shadow-2xl backdrop-blur-xl"
+          >
+            {options.map((opt, idx) => {
+              const selected = opt.id === value;
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.id}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    onChange(opt.id);
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                  onKeyDown={(e) => handleItemKeyDown(e, idx)}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                    selected
+                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                      : 'text-[var(--text-primary)] hover:bg-white/10'
+                  }`}
+                >
+                  <span className="flex w-3 shrink-0 items-center justify-center">
+                    {selected && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                    )}
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="flex-1 truncate">{opt.label}</span>
+                  {opt.hint && (
+                    <span className="ml-2 text-[10px] text-[var(--text-secondary)]">
+                      {opt.hint}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
