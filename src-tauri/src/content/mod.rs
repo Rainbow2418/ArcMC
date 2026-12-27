@@ -73,6 +73,39 @@ pub enum RemoteContentSource {
     Curseforge,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteSortBy {
+    Relevance,
+    #[default]
+    Downloads,
+    Follows,
+    Newest,
+    Updated,
+}
+
+impl RemoteSortBy {
+    pub fn modrinth_index(self) -> &'static str {
+        match self {
+            RemoteSortBy::Relevance => "relevance",
+            RemoteSortBy::Downloads => "downloads",
+            RemoteSortBy::Follows => "follows",
+            RemoteSortBy::Newest => "newest",
+            RemoteSortBy::Updated => "updated",
+        }
+    }
+
+    pub fn curseforge_sort_field(self) -> u32 {
+        match self {
+            RemoteSortBy::Relevance => 1, // Featured
+            RemoteSortBy::Follows => 2,   // Popularity
+            RemoteSortBy::Updated => 3,   // LastUpdated
+            RemoteSortBy::Downloads => 6, // TotalDownloads
+            RemoteSortBy::Newest => 11,   // ReleasedDate
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteContentHit {

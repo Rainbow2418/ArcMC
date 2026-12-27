@@ -1,4 +1,6 @@
-use crate::content::{ContentKind, RemoteContentHit, RemoteContentSource, RemoteContentVersion};
+use crate::content::{
+    ContentKind, RemoteContentHit, RemoteContentSource, RemoteContentVersion, RemoteSortBy,
+};
 use crate::error::LauncherError;
 use serde::Deserialize;
 
@@ -89,6 +91,7 @@ fn cf_web_page_url(mod_id: u64, file_id: u64) -> String {
     format!("https://www.curseforge.com/projects/{mod_id}/files/{file_id}")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn search_curseforge(
     client: &reqwest::Client,
     api_key: &str,
@@ -96,6 +99,7 @@ pub async fn search_curseforge(
     kind: ContentKind,
     mc_version: &str,
     loader: Option<&str>,
+    sort_by: RemoteSortBy,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<RemoteContentHit>, LauncherError> {
@@ -107,6 +111,7 @@ pub async fn search_curseforge(
         kind,
         mc_version,
         loader,
+        sort_by,
         offset,
         limit,
     )
@@ -122,6 +127,7 @@ pub async fn search_curseforge_with_base(
     kind: ContentKind,
     mc_version: &str,
     loader: Option<&str>,
+    sort_by: RemoteSortBy,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<RemoteContentHit>, LauncherError> {
@@ -132,7 +138,7 @@ pub async fn search_curseforge_with_base(
         ("searchFilter", query.trim().to_string()),
         ("index", offset.to_string()),
         ("pageSize", limit.clamp(1, 50).to_string()),
-        ("sortField", "2".to_string()),
+        ("sortField", sort_by.curseforge_sort_field().to_string()),
         ("sortOrder", "desc".to_string()),
     ];
     if !mc_version.trim().is_empty() {
@@ -355,6 +361,7 @@ mod tests {
             ContentKind::Mod,
             "1.21.4",
             Some("neoforge"),
+            RemoteSortBy::Follows,
             0,
             20,
         )
@@ -382,5 +389,48 @@ mod tests {
         let restricted = resolved.iter().find(|f| f.file_id == 1002).unwrap();
         assert!(restricted.download_url.is_none());
         assert!(restricted.manual_url.contains("1002"));
+    }
+
+    #[tokio::test]
+    async fn curseforge_search_maps_sort_by_to_sort_field() {
+        use wiremock::matchers::query_param;
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mods/search"))
+            .and(header("x-api-key", "cf-key"))
+            .and(query_param("sortField", "6"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{
+                    "id": 777,
+                    "slug": "top-mod",
+                    "name": "Top Downloads Mod",
+                    "summary": "Most downloaded",
+                    "downloadCount": 999999,
+                    "logo": null,
+                    "authors": [{ "name": "author" }],
+                    "categories": []
+                }]
+            })))
+            .mount(&server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let hits = search_curseforge_with_base(
+            &client,
+            &server.uri(),
+            "cf-key",
+            "",
+            ContentKind::Mod,
+            "1.21.4",
+            Some("forge"),
+            RemoteSortBy::Downloads,
+            0,
+            20,
+        )
+        .await
+        .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].project_id, "777");
     }
 }

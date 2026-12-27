@@ -27,6 +27,7 @@ import type {
   RemoteContentHit,
   RemoteContentSource,
   RemoteContentVersion,
+  RemoteSortBy,
   RunningInstanceInfo,
   VersionManifest,
   YggdrasilAuthResult,
@@ -127,6 +128,7 @@ export const api = {
     kind: ContentKind;
     mcVersion: string;
     loader?: string | null;
+    sortBy?: RemoteSortBy;
     offset?: number;
     limit?: number;
   }) => invoke<RemoteContentHit[]>('search_remote_content', params),

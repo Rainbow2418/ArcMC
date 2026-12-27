@@ -258,6 +258,8 @@ export interface LocalContentItem {
 
 export type RemoteContentSource = 'modrinth' | 'curseforge';
 
+export type RemoteSortBy = 'relevance' | 'downloads' | 'follows' | 'newest' | 'updated';
+
 export interface RemoteContentHit {
   source: RemoteContentSource;
   projectId: string;

@@ -1,6 +1,6 @@
 use crate::content::{
     ContentKind, ContentUpdateCandidate, LocalContentItem, RemoteContentHit, RemoteContentSource,
-    RemoteContentVersion,
+    RemoteContentVersion, RemoteSortBy,
 };
 use crate::error::LauncherError;
 use serde::Deserialize;
@@ -113,12 +113,14 @@ fn dto_to_remote_version(v: ModrinthVersionDto) -> Option<RemoteContentVersion> 
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn search_modrinth(
     client: &reqwest::Client,
     query: &str,
     kind: ContentKind,
     mc_version: &str,
     loader: Option<&str>,
+    sort_by: RemoteSortBy,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<RemoteContentHit>, LauncherError> {
@@ -129,6 +131,7 @@ pub async fn search_modrinth(
         kind,
         mc_version,
         loader,
+        sort_by,
         offset,
         limit,
     )
@@ -143,6 +146,7 @@ pub async fn search_modrinth_with_base(
     kind: ContentKind,
     mc_version: &str,
     loader: Option<&str>,
+    sort_by: RemoteSortBy,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<RemoteContentHit>, LauncherError> {
@@ -165,6 +169,7 @@ pub async fn search_modrinth_with_base(
         .query(&[
             ("query", query.trim().to_string()),
             ("facets", facets_json),
+            ("index", sort_by.modrinth_index().to_string()),
             ("offset", offset.to_string()),
             ("limit", limit.clamp(1, 50).to_string()),
         ])
@@ -601,6 +606,7 @@ mod tests {
             ContentKind::Mod,
             "1.21.4",
             Some("fabric"),
+            RemoteSortBy::Relevance,
             0,
             20,
         )
@@ -769,5 +775,47 @@ mod tests {
             plan.dependencies.is_empty(),
             "existing local fabric-api mod_id must satisfy dependency without downloading duplicate"
         );
+    }
+
+    #[tokio::test]
+    async fn modrinth_search_forwards_sort_index_query_param() {
+        use wiremock::matchers::query_param;
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .and(query_param("index", "newest"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "hits": [{
+                    "project_id": "NEW_1",
+                    "slug": "brand-new",
+                    "title": "Brand New Mod",
+                    "description": "Fresh release",
+                    "icon_url": null,
+                    "author": "dev",
+                    "downloads": 42,
+                    "categories": []
+                }],
+                "total_hits": 1
+            })))
+            .mount(&server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let hits = search_modrinth_with_base(
+            &client,
+            &server.uri(),
+            "",
+            ContentKind::Mod,
+            "1.21.4",
+            Some("fabric"),
+            RemoteSortBy::Newest,
+            0,
+            20,
+        )
+        .await
+        .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].project_id, "NEW_1");
     }
 }

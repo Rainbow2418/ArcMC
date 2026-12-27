@@ -147,6 +147,27 @@ describe('InstanceContentPanel', () => {
       expect(mockToggle).toHaveBeenCalledWith('1.21.4-Fabric', 'mod', 'sodium-0.6.5.jar', false);
     });
 
+    // Switch ranking pills (热度排行 / 最新模组)
+    fireEvent.click(screen.getByRole('button', { name: /热度排行/i }));
+    await waitFor(() => {
+      expect(mockSearchRemote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sortBy: 'follows',
+          offset: 0,
+        }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /最新模组/i }));
+    await waitFor(() => {
+      expect(mockSearchRemote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sortBy: 'newest',
+          offset: 0,
+        }),
+      );
+    });
+
     // Search & install from Modrinth
     const searchInput = screen.getByPlaceholderText(/搜索 Modrinth/i);
     fireEvent.change(searchInput, { target: { value: 'lithium' } });

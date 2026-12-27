@@ -1,7 +1,9 @@
 import {
   ArrowLeft,
   ArrowUpCircle,
+  Clock,
   Download,
+  Flame,
   FolderOpen,
   FolderPlus,
   Loader2,
@@ -10,8 +12,9 @@ import {
   Search,
   Sparkles,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
 import type {
@@ -22,6 +25,7 @@ import type {
   RemoteContentHit,
   RemoteContentSource,
   RemoteContentVersion,
+  RemoteSortBy,
 } from '../types/launcher';
 
 interface Props {
@@ -53,17 +57,72 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
   const [updatingFile, setUpdatingFile] = useState<string | null>(null);
 
   const [source, setSource] = useState<RemoteContentSource>('modrinth');
+  const [sortBy, setSortBy] = useState<RemoteSortBy>('downloads');
   const [hasCfKey, setHasCfKey] = useState(false);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [hits, setHits] = useState<RemoteContentHit[]>([]);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [expandedProject, setExpandedProject] = useState<string | null>(null);
   const [versionsMap, setVersionsMap] = useState<Record<string, RemoteContentVersion[]>>({});
   const [loadingVersionsId, setLoadingVersionsId] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
+  const PAGE_SIZE = 20;
 
   const loaderArg =
     version.loaderKind && version.loaderKind !== 'vanilla' ? version.loaderKind : null;
+
+  const runRemoteSearch = useCallback(
+    async (opts: {
+      nextSource?: RemoteContentSource;
+      nextSort?: RemoteSortBy;
+      nextQuery?: string;
+      offset?: number;
+      append?: boolean;
+    }) => {
+      const targetSource = opts.nextSource ?? source;
+      const targetSort = opts.nextSort ?? sortBy;
+      const targetQuery = opts.nextQuery ?? query;
+      const targetOffset = opts.offset ?? 0;
+
+      if (targetSource === 'curseforge' && !hasCfKey) {
+        setHits([]);
+        setHasMore(false);
+        return;
+      }
+
+      const seq = ++searchSeqRef.current;
+      if (opts.append) setLoadingMore(true);
+      else setSearching(true);
+      try {
+        const res = await api.searchRemoteContent({
+          source: targetSource,
+          query: targetQuery,
+          kind,
+          mcVersion: version.mcVersion,
+          loader: loaderArg,
+          sortBy: targetSort,
+          offset: targetOffset,
+          limit: PAGE_SIZE,
+        });
+        if (seq !== searchSeqRef.current) return;
+        setHasMore(res.length >= PAGE_SIZE);
+        setHits((prev) => (opts.append ? [...prev, ...res] : res));
+      } catch (e) {
+        if (seq === searchSeqRef.current) {
+          pushToast('error', formatError(e));
+        }
+      } finally {
+        if (seq === searchSeqRef.current) {
+          setSearching(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [source, sortBy, query, hasCfKey, kind, version.mcVersion, loaderArg, pushToast],
+  );
 
   const refreshLocal = useCallback(async () => {
     setLoadingLocal(true);
@@ -80,6 +139,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
   useEffect(() => {
     setUpdates({});
     setHits([]);
+    setVersionsMap({});
     setExpandedProject(null);
     let cancelled = false;
     setLoadingLocal(true);
@@ -99,6 +159,17 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version.id, kind]);
+
+  // Auto-load leaderboard when entering panel, switching category, source, or ranking pill
+  useEffect(() => {
+    if (source === 'curseforge' && !hasCfKey) {
+      setHits([]);
+      setHasMore(false);
+      return;
+    }
+    runRemoteSearch({ offset: 0, append: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version.id, kind, source, sortBy, hasCfKey]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -200,24 +271,24 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
   };
 
   const handleSearch = async () => {
-    setSearching(true);
-    try {
-      const res = await api.searchRemoteContent({
-        source,
-        query,
-        kind,
-        mcVersion: version.mcVersion,
-        loader: loaderArg,
-        offset: 0,
-        limit: 20,
-      });
-      setHits(res);
-    } catch (e) {
-      pushToast('error', formatError(e));
-    } finally {
-      setSearching(false);
-    }
+    await runRemoteSearch({ offset: 0, append: false });
   };
+
+  const handleLoadMore = async () => {
+    await runRemoteSearch({ offset: hits.length, append: true });
+  };
+
+  const sortOptions: { id: RemoteSortBy; label: string; icon: typeof Flame }[] = [
+    { id: 'downloads', label: '下载量排行', icon: TrendingUp },
+    { id: 'follows', label: '热度排行', icon: Flame },
+    {
+      id: 'newest',
+      label: kind === 'mod' ? '最新模组' : kind === 'shader' ? '最新光影' : '最新资源包',
+      icon: Sparkles,
+    },
+    { id: 'updated', label: '最近更新', icon: Clock },
+    { id: 'relevance', label: '相关度', icon: Search },
+  ];
 
   const fetchVersionsForHit = async (hit: RemoteContentHit): Promise<RemoteContentVersion[]> => {
     const key = `${hit.source}:${hit.projectId}`;
@@ -551,109 +622,160 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
             </button>
           </div>
 
-          <div className="scroller flex max-h-[480px] flex-col gap-2 overflow-y-auto pr-1">
-            {hits.length === 0 ? (
+          {/* Ranking / Sort Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {sortOptions.map(({ id, label, icon: Icon }) => {
+              const active = sortBy === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSortBy(id)}
+                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]/40'
+                      : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-3 w-3" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="scroller flex max-h-[450px] flex-col gap-2 overflow-y-auto pr-1">
+            {searching && hits.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-xs text-[var(--text-secondary)]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>正在加载排行榜...</span>
+              </div>
+            ) : hits.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-secondary)]">
-                输入关键词后点击「搜索」，或留空直接点「搜索」浏览当前版本最热门资源。
+                暂无匹配结果，可切换排序榜单或调整搜索关键词。
               </div>
             ) : (
-              hits.map((hit) => {
-                const vKey = `${hit.source}:${hit.projectId}`;
-                const expanded = expandedProject === hit.projectId;
-                const vers = versionsMap[vKey] ?? [];
-                return (
-                  <div
-                    key={vKey}
-                    className="flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                        {hit.iconUrl ? (
-                          <img
-                            src={hit.iconUrl}
-                            alt={hit.title}
-                            className="h-10 w-10 shrink-0 rounded-lg bg-black/20 object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-bold">
-                            {hit.title.slice(0, 1).toUpperCase()}
+              <>
+                {hits.map((hit, idx) => {
+                  const vKey = `${hit.source}:${hit.projectId}`;
+                  const expanded = expandedProject === hit.projectId;
+                  const vers = versionsMap[vKey] ?? [];
+                  const showRankBadge = !query.trim() && sortBy !== 'relevance';
+                  return (
+                    <div
+                      key={`${vKey}-${idx}`}
+                      className="flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          {hit.iconUrl ? (
+                            <img
+                              src={hit.iconUrl}
+                              alt={hit.title}
+                              className="h-10 w-10 shrink-0 rounded-lg bg-black/20 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-bold">
+                              {hit.title.slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {showRankBadge && (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                    idx < 3
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-white/10 text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  #{idx + 1}
+                                </span>
+                              )}
+                              <span className="truncate text-xs font-bold">{hit.title}</span>
+                              <span className="text-[10px] text-[var(--text-secondary)]">
+                                by {hit.author || 'Unknown'} · {hit.downloads.toLocaleString()} 次下载
+                              </span>
+                            </div>
+                            <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
+                              {hit.description}
+                            </p>
                           </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-xs font-bold">{hit.title}</span>
-                            <span className="text-[10px] text-[var(--text-secondary)]">
-                              by {hit.author || 'Unknown'} · {hit.downloads.toLocaleString()} 次下载
-                            </span>
-                          </div>
-                          <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
-                            {hit.description}
-                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 flex-col gap-1">
+                          <button
+                            type="button"
+                            disabled={installingId === hit.projectId}
+                            onClick={() => handleQuickInstall(hit)}
+                            className="btn-accent flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold"
+                          >
+                            {installingId === hit.projectId ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Download className="h-3 w-3" />
+                            )}
+                            一键安装
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExpandVersions(hit)}
+                            className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent)]"
+                          >
+                            {expanded ? '收起版本' : '选版本'}
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 flex-col gap-1">
-                        <button
-                          type="button"
-                          disabled={installingId === hit.projectId}
-                          onClick={() => handleQuickInstall(hit)}
-                          className="btn-accent flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold"
-                        >
-                          {installingId === hit.projectId ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Download className="h-3 w-3" />
-                          )}
-                          一键安装
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleExpandVersions(hit)}
-                          className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent)]"
-                        >
-                          {expanded ? '收起版本' : '选版本'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {expanded && (
-                      <div className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-2">
-                        {loadingVersionsId === hit.projectId ? (
-                          <div className="py-2 text-center text-[11px] text-[var(--text-secondary)]">
-                            正在加载兼容版本列表...
-                          </div>
-                        ) : vers.length === 0 ? (
-                          <div className="py-2 text-center text-[11px] text-[var(--text-secondary)]">
-                            暂无匹配 MC {version.mcVersion} 的文件
-                          </div>
-                        ) : (
-                          vers.slice(0, 8).map((v) => (
-                            <div
-                              key={v.versionId}
-                              className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-2.5 py-1.5 text-[11px]"
-                            >
-                              <div className="min-w-0 flex-1 truncate">
-                                <span className="font-mono font-semibold">{v.versionNumber}</span>
-                                <span className="ml-2 text-[10px] text-[var(--text-secondary)]">
-                                  {v.fileName}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={installingId === hit.projectId}
-                                onClick={() => handleInstallVersion(v)}
-                                className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] hover:opacity-90"
-                              >
-                                安装此版
-                              </button>
+                      {expanded && (
+                        <div className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-2">
+                          {loadingVersionsId === hit.projectId ? (
+                            <div className="py-2 text-center text-[11px] text-[var(--text-secondary)]">
+                              正在加载兼容版本列表...
                             </div>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
+                          ) : vers.length === 0 ? (
+                            <div className="py-2 text-center text-[11px] text-[var(--text-secondary)]">
+                              暂无匹配 MC {version.mcVersion} 的文件
+                            </div>
+                          ) : (
+                            vers.slice(0, 8).map((v) => (
+                              <div
+                                key={v.versionId}
+                                className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-2.5 py-1.5 text-[11px]"
+                              >
+                                <div className="min-w-0 flex-1 truncate">
+                                  <span className="font-mono font-semibold">{v.versionNumber}</span>
+                                  <span className="ml-2 text-[10px] text-[var(--text-secondary)]">
+                                    {v.fileName}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={installingId === hit.projectId}
+                                  onClick={() => handleInstallVersion(v)}
+                                  className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] hover:opacity-90"
+                                >
+                                  安装此版
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {hasMore && (
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={handleLoadMore}
+                    className="mt-1 rounded-xl border border-[var(--border-subtle)] py-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                  >
+                    {loadingMore ? '正在加载更多...' : '加载更多'}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </section>

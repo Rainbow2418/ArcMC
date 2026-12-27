@@ -13,7 +13,7 @@ use crate::content::modrinth::{
 };
 use crate::content::{
     ContentKind, ContentUpdateCandidate, InstallContentResult, LocalContentItem, RemoteContentHit,
-    RemoteContentSource, RemoteContentVersion,
+    RemoteContentSource, RemoteContentVersion, RemoteSortBy,
 };
 use crate::download::DownloadPool;
 use crate::error::LauncherError;
@@ -123,9 +123,11 @@ pub async fn search_remote_content(
     kind: ContentKind,
     mc_version: String,
     loader: Option<String>,
+    sort_by: Option<RemoteSortBy>,
     offset: Option<usize>,
     limit: Option<usize>,
 ) -> Result<Vec<RemoteContentHit>, LauncherError> {
+    let sort_by = sort_by.unwrap_or(RemoteSortBy::Downloads);
     let offset = offset.unwrap_or(0);
     let limit = limit.unwrap_or(20);
     match source {
@@ -136,6 +138,7 @@ pub async fn search_remote_content(
                 kind,
                 &mc_version,
                 loader.as_deref(),
+                sort_by,
                 offset,
                 limit,
             )
@@ -155,6 +158,7 @@ pub async fn search_remote_content(
                 kind,
                 &mc_version,
                 loader.as_deref(),
+                sort_by,
                 offset,
                 limit,
             )
