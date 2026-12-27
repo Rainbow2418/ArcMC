@@ -120,6 +120,62 @@ pub enum IsolationMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LaunchOptions {
+    pub window_width: Option<u32>,
+    pub window_height: Option<u32>,
+    pub fullscreen: bool,
+    pub server_address: Option<String>,
+    pub custom_window_title: Option<String>,
+    pub prefer_dedicated_gpu: bool,
+    pub custom_env: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LaunchOptionsOverride {
+    pub window_width: Option<u32>,
+    pub window_height: Option<u32>,
+    pub fullscreen: Option<bool>,
+    pub server_address: Option<String>,
+    pub custom_window_title: Option<String>,
+    pub prefer_dedicated_gpu: Option<bool>,
+    pub custom_env: HashMap<String, String>,
+}
+
+pub fn merge_launch_options(
+    global: &LaunchOptions,
+    ov: Option<&LaunchOptionsOverride>,
+) -> LaunchOptions {
+    let Some(ov) = ov else {
+        return global.clone();
+    };
+    let resolve_opt_str = |g: &Option<String>, o: &Option<String>| -> Option<String> {
+        match o {
+            Some(s) if s.trim().is_empty() => None,
+            Some(s) => Some(s.trim().to_string()),
+            None => g.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+        }
+    };
+    let mut custom_env = global.custom_env.clone();
+    for (k, v) in &ov.custom_env {
+        let key = k.trim();
+        if !key.is_empty() {
+            custom_env.insert(key.to_string(), v.clone());
+        }
+    }
+    LaunchOptions {
+        window_width: ov.window_width.or(global.window_width),
+        window_height: ov.window_height.or(global.window_height),
+        fullscreen: ov.fullscreen.unwrap_or(global.fullscreen),
+        server_address: resolve_opt_str(&global.server_address, &ov.server_address),
+        custom_window_title: resolve_opt_str(&global.custom_window_title, &ov.custom_window_title),
+        prefer_dedicated_gpu: ov.prefer_dedicated_gpu.unwrap_or(global.prefer_dedicated_gpu),
+        custom_env,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceOverride {
     pub isolation: IsolationMode,
@@ -127,6 +183,8 @@ pub struct InstanceOverride {
     pub min_memory_mb: Option<u64>,
     pub max_memory_mb: Option<u64>,
     pub extra_jvm_args: Option<String>,
+    #[serde(default)]
+    pub launch: Option<LaunchOptionsOverride>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -185,6 +243,8 @@ pub struct AppConfig {
     pub microsoft: MicrosoftSettings,
     pub post_launch: PostLaunchAction,
     pub theme: ThemeConfig,
+    #[serde(default)]
+    pub launch: LaunchOptions,
     pub instance_overrides: HashMap<String, InstanceOverride>,
 }
 
@@ -216,7 +276,85 @@ impl Default for AppConfig {
             microsoft: MicrosoftSettings::default(),
             post_launch: PostLaunchAction::KeepOpen,
             theme: ThemeConfig::default(),
+            launch: LaunchOptions::default(),
             instance_overrides: HashMap::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_config_json_without_launch_field_loads_with_defaults() {
+        let legacy_json = r##"{
+            "minecraftDir": "C:\\mc",
+            "versionIsolation": true,
+            "selectedVersion": "1.21.4",
+            "activeAccountId": null,
+            "accounts": [],
+            "download": { "source": "bmclapi", "concurrency": 32, "maxRetries": 3 },
+            "java": { "autoSelect": true, "customJavaPath": null, "extraJavaPaths": [] },
+            "memory": { "autoAllocate": true, "minMb": 1024, "maxMb": 4096, "extraJvmArgs": "" },
+            "microsoft": { "clientId": "", "oauthMode": "deviceCode", "redirectUri": "http://127.0.0.1:25566/callback" },
+            "postLaunch": "keepOpen",
+            "theme": {
+                "presetId": "midnight",
+                "mode": "dark",
+                "accentColor": "#38bdf8",
+                "backgroundImage": null,
+                "backgroundBlur": 12,
+                "backgroundDim": 0.55,
+                "surfaceAlpha": 0.78
+            },
+            "instanceOverrides": {
+                "1.21.4": { "isolation": "isolated" }
+            }
+        }"##;
+
+        let parsed: AppConfig = serde_json::from_str(legacy_json).expect("legacy config must deserialize");
+        assert_eq!(parsed.launch, LaunchOptions::default());
+        assert_eq!(parsed.instance_overrides["1.21.4"].launch, None);
+    }
+
+    #[test]
+    fn merge_launch_options_handles_tristate_clear_and_env_override() {
+        let mut global_env = HashMap::new();
+        global_env.insert("A".to_string(), "1".to_string());
+        global_env.insert("B".to_string(), "2".to_string());
+        let global = LaunchOptions {
+            window_width: Some(1280),
+            window_height: Some(720),
+            fullscreen: true,
+            server_address: Some("play.example.com:25565".to_string()),
+            custom_window_title: Some("Global Title".to_string()),
+            prefer_dedicated_gpu: true,
+            custom_env: global_env,
+        };
+
+        let mut ov_env = HashMap::new();
+        ov_env.insert("B".to_string(), "9".to_string());
+        ov_env.insert("C".to_string(), "3".to_string());
+        let ov = LaunchOptionsOverride {
+            window_width: Some(1600),
+            window_height: None,
+            fullscreen: Some(false),
+            server_address: Some("".to_string()),
+            custom_window_title: None,
+            prefer_dedicated_gpu: None,
+            custom_env: ov_env,
+        };
+
+        let merged = merge_launch_options(&global, Some(&ov));
+        assert_eq!(merged.window_width, Some(1600));
+        assert_eq!(merged.window_height, Some(720));
+        assert!(!merged.fullscreen);
+        assert_eq!(merged.server_address, None);
+        assert_eq!(merged.custom_window_title.as_deref(), Some("Global Title"));
+        assert!(merged.prefer_dedicated_gpu);
+        assert_eq!(merged.custom_env.get("A").map(String::as_str), Some("1"));
+        assert_eq!(merged.custom_env.get("B").map(String::as_str), Some("9"));
+        assert_eq!(merged.custom_env.get("C").map(String::as_str), Some("3"));
     }
 }

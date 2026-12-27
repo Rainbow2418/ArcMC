@@ -19,11 +19,20 @@ pub struct YggdrasilTokens {
     pub client_token: String,
 }
 
+pub const CURSEFORGE_API_KEY_ENTRY: &str = "__curseforge_api_key__";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeySecret {
+    pub api_key: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AccountSecret {
     Microsoft(MicrosoftTokens),
     Yggdrasil(YggdrasilTokens),
+    CurseforgeApiKey(ApiKeySecret),
 }
 
 #[derive(Debug)]
@@ -208,5 +217,25 @@ mod tests {
 
         let reloaded = SecretStore::load(path).unwrap();
         assert_eq!(reloaded.get("acc-1"), Some(&secret));
+    }
+
+    #[test]
+    fn curseforge_api_key_is_encrypted_at_rest_in_secret_store() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("secrets.bin");
+        let mut store = SecretStore::load(path.clone()).unwrap();
+        let secret = AccountSecret::CurseforgeApiKey(ApiKeySecret {
+            api_key: "$2a$10$secret-cf-key-xyz".into(),
+        });
+        store
+            .set(CURSEFORGE_API_KEY_ENTRY.to_string(), secret.clone())
+            .unwrap();
+
+        let raw = std::fs::read(&path).unwrap();
+        let raw_text = String::from_utf8_lossy(&raw);
+        assert!(!raw_text.contains("secret-cf-key-xyz"));
+
+        let reloaded = SecretStore::load(path).unwrap();
+        assert_eq!(reloaded.get(CURSEFORGE_API_KEY_ENTRY), Some(&secret));
     }
 }

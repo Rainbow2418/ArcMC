@@ -22,6 +22,8 @@ pub fn run() {
             commands::config::set_selected_version,
             commands::config::get_host_memory,
             commands::config::open_path_in_explorer,
+            commands::config::set_curseforge_api_key,
+            commands::config::has_curseforge_api_key,
             commands::auth::add_offline_account,
             commands::auth::discover_yggdrasil,
             commands::auth::authenticate_yggdrasil,
