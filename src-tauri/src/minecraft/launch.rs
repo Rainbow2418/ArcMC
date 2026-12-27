@@ -1,4 +1,4 @@
-use crate::config::models::{AccountKind, AccountMeta, IsolationMode};
+use crate::config::models::{AccountKind, AccountMeta, IsolationMode, LaunchOptions};
 use crate::error::LauncherError;
 use crate::minecraft::manifest::{
     maven_coord_to_relative_path, ArgEntry, ArgValue, ResolvedVersion,
@@ -6,12 +6,14 @@ use crate::minecraft::manifest::{
 use crate::minecraft::rules::{evaluate_rules, RuleContext};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 #[cfg(windows)]
@@ -37,6 +39,7 @@ pub struct LaunchBuildInput {
     pub max_memory_mb: u64,
     pub extra_jvm_args: Vec<String>,
     pub authlib: Option<AuthlibInjection>,
+    pub launch_options: LaunchOptions,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +51,18 @@ pub struct LaunchSpec {
     pub jvm_args: Vec<String>,
     pub main_class: String,
     pub game_args: Vec<String>,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default)]
+    pub custom_window_title: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GameExitDetails {
+    pub event: GameExitEvent,
+    pub game_dir: PathBuf,
+    pub started_at: SystemTime,
+    pub tail_lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,6 +150,103 @@ pub fn decode_log_line(raw: &[u8]) -> String {
         .or_else(|| raw.strip_suffix(b"\n"))
         .unwrap_or(raw);
     String::from_utf8_lossy(trimmed).into_owned()
+}
+
+pub fn split_jvm_args(raw: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if q == '"' && c == '\\' && matches!(chars.peek(), Some('"')) {
+                    if let Some(escaped) = chars.next() {
+                        current.push(escaped);
+                    }
+                } else {
+                    current.push(c);
+                }
+            }
+            None => {
+                if c == '"' || c == '\'' {
+                    quote = Some(c);
+                } else if c.is_whitespace() {
+                    if !current.is_empty() {
+                        args.push(std::mem::take(&mut current));
+                    }
+                } else {
+                    current.push(c);
+                }
+            }
+        }
+    }
+    if !current.is_empty() {
+        args.push(current);
+    }
+    args
+}
+
+pub fn is_mc_at_least(mc_version: &str, target_major: u32, target_minor: u32) -> bool {
+    let parts: Vec<u32> = mc_version
+        .split(|c: char| c == '.' || c == '-' || c == '_')
+        .take(3)
+        .filter_map(|s| s.parse::<u32>().ok())
+        .collect();
+    if parts.len() >= 2 {
+        let maj = parts[0];
+        let min = parts[1];
+        return (maj, min) >= (target_major, target_minor);
+    }
+    // Modern snapshot format e.g. 24w14a (23w14a+ corresponds to 1.20+)
+    if let Some((yr_str, _)) = mc_version.split_once('w') {
+        if let Ok(yr) = yr_str.parse::<u32>() {
+            return target_major == 1 && target_minor <= 20 && yr >= 23;
+        }
+    }
+    false
+}
+
+fn parse_server_host_port(raw: &str) -> Option<(String, Option<u16>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        if let Some((host, after)) = rest.split_once(']') {
+            let port = after
+                .strip_prefix(':')
+                .and_then(|p| p.parse::<u16>().ok());
+            return Some((host.to_string(), port));
+        }
+    }
+    if trimmed.matches(':').count() == 1 {
+        if let Some((host, port_str)) = trimmed.split_once(':') {
+            if let Ok(port) = port_str.parse::<u16>() {
+                return Some((host.to_string(), Some(port)));
+            }
+        }
+    }
+    Some((trimmed.to_string(), None))
+}
+
+fn strip_flag_with_value(args: &mut Vec<String>, flag: &str) {
+    let mut out = Vec::with_capacity(args.len());
+    let mut skip_next = false;
+    for arg in args.drain(..) {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if arg == flag {
+            skip_next = true;
+            continue;
+        }
+        out.push(arg);
+    }
+    *args = out;
 }
 
 fn expand_arg_entries(entries: &[ArgEntry], ctx: &RuleContext) -> Vec<String> {
@@ -290,7 +402,20 @@ pub fn build_launch_spec(input: LaunchBuildInput) -> Result<LaunchSpec, Launcher
         "natives_directory",
         natives_dir.to_string_lossy().to_string(),
     );
-    vars.insert("launcher_name", "MCLauncher".into());
+    let custom_window_title = input
+        .launch_options
+        .custom_window_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    vars.insert(
+        "launcher_name",
+        custom_window_title
+            .clone()
+            .unwrap_or_else(|| "MCLauncher".into()),
+    );
     vars.insert("launcher_version", "0.1.0".into());
     vars.insert("classpath", classpath);
     vars.insert("classpath_separator", ";".into());
@@ -320,6 +445,10 @@ pub fn build_launch_spec(input: LaunchBuildInput) -> Result<LaunchSpec, Launcher
         if !extra.trim().is_empty() {
             jvm_args.push(extra.clone());
         }
+    }
+
+    if let Some(title) = &custom_window_title {
+        jvm_args.push(format!("-DmcLauncher.windowTitle={title}"));
     }
 
     if let Some(log_client) = input
@@ -365,10 +494,64 @@ pub fn build_launch_spec(input: LaunchBuildInput) -> Result<LaunchSpec, Launcher
     if !input.version.arguments.game.is_empty() {
         raw_game.extend(expand_arg_entries(&input.version.arguments.game, &ctx));
     }
-    let game_args: Vec<String> = raw_game
+    let mut game_args: Vec<String> = raw_game
         .iter()
         .map(|a| substitute_placeholders(a, &vars))
         .collect();
+
+    if input.launch_options.fullscreen {
+        strip_flag_with_value(&mut game_args, "--width");
+        strip_flag_with_value(&mut game_args, "--height");
+        if !game_args.iter().any(|a| a == "--fullscreen") {
+            game_args.push("--fullscreen".into());
+        }
+    } else if let (Some(w), Some(h)) = (
+        input.launch_options.window_width,
+        input.launch_options.window_height,
+    ) {
+        if w >= 320 && h >= 200 {
+            strip_flag_with_value(&mut game_args, "--width");
+            strip_flag_with_value(&mut game_args, "--height");
+            game_args.push("--width".into());
+            game_args.push(w.to_string());
+            game_args.push("--height".into());
+            game_args.push(h.to_string());
+        }
+    }
+
+    if let Some(raw_server) = input.launch_options.server_address.as_deref() {
+        if let Some((host, port_opt)) = parse_server_host_port(raw_server) {
+            if is_mc_at_least(&input.version.mc_version, 1, 20) {
+                let target = match port_opt {
+                    Some(p) if host.contains(':') => format!("[{host}]:{p}"),
+                    Some(p) => format!("{host}:{p}"),
+                    None => host,
+                };
+                game_args.push("--quickPlayMultiplayer".into());
+                game_args.push(target);
+            } else {
+                game_args.push("--server".into());
+                game_args.push(host);
+                if let Some(p) = port_opt {
+                    game_args.push("--port".into());
+                    game_args.push(p.to_string());
+                }
+            }
+        }
+    }
+
+    let mut env = HashMap::new();
+    if input.launch_options.prefer_dedicated_gpu {
+        env.insert("SHIM_MCCOMPAT".to_string(), "0x800000001".to_string());
+        env.insert("__NV_PRIME_RENDER_OFFLOAD".to_string(), "1".to_string());
+        env.insert("DRI_PRIME".to_string(), "1".to_string());
+    }
+    for (k, v) in &input.launch_options.custom_env {
+        let key = k.trim();
+        if !key.is_empty() {
+            env.insert(key.to_string(), v.clone());
+        }
+    }
 
     Ok(LaunchSpec {
         java_path: input.java_path,
@@ -377,8 +560,52 @@ pub fn build_launch_spec(input: LaunchBuildInput) -> Result<LaunchSpec, Launcher
         jvm_args,
         main_class: input.version.main_class,
         game_args,
+        env,
+        custom_window_title,
     })
 }
+
+#[cfg(windows)]
+fn apply_window_title_for_pid(target_pid: u32, title: &str) {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible, SetWindowTextW,
+    };
+
+    struct TitleCtx {
+        pid: u32,
+        wide: Vec<u16>,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &*(lparam as *const TitleCtx);
+        let mut win_pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut win_pid);
+        if win_pid == ctx.pid && IsWindowVisible(hwnd) != 0 {
+            let cur_len = GetWindowTextLengthW(hwnd);
+            let mut buf = vec![0u16; (cur_len.max(0) as usize) + 1];
+            let read = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+            let expected_no_nul = &ctx.wide[..ctx.wide.len().saturating_sub(1)];
+            if &buf[..read] != expected_no_nul {
+                SetWindowTextW(hwnd, ctx.wide.as_ptr());
+            }
+        }
+        1
+    }
+
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let ctx = TitleCtx {
+        pid: target_pid,
+        wide,
+    };
+    unsafe {
+        EnumWindows(Some(enum_proc), &ctx as *const TitleCtx as LPARAM);
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_window_title_for_pid(_target_pid: u32, _title: &str) {}
 
 #[derive(Default, Clone)]
 pub struct ProcessManager {
@@ -422,13 +649,15 @@ impl ProcessManager {
     ) -> Result<RunningInstanceInfo, LauncherError>
     where
         FL: Fn(GameLogEvent) + Send + Sync + 'static,
-        FE: Fn(GameExitEvent) + Send + Sync + 'static,
+        FE: Fn(GameExitDetails) + Send + Sync + 'static,
     {
         tokio::fs::create_dir_all(&spec.game_dir).await?;
+        let started_at = SystemTime::now();
         let mut cmd = Command::new(&spec.java_path);
         cmd.args(&spec.jvm_args)
             .arg(&spec.main_class)
             .args(&spec.game_args)
+            .envs(&spec.env)
             .current_dir(&spec.game_dir)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -449,10 +678,13 @@ impl ProcessManager {
             pid,
         };
 
+        let tail_lines: Arc<Mutex<VecDeque<String>>> =
+            Arc::new(Mutex::new(VecDeque::with_capacity(300)));
         let on_log = Arc::new(on_log);
         if let Some(stdout) = child.stdout.take() {
             let id = instance_id.clone();
             let cb = Arc::clone(&on_log);
+            let ring = Arc::clone(&tail_lines);
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stdout);
                 let mut buf = Vec::new();
@@ -462,6 +694,12 @@ impl ProcessManager {
                     }
                     let line = decode_log_line(&buf);
                     buf.clear();
+                    if let Ok(mut guard) = ring.lock() {
+                        if guard.len() >= 300 {
+                            guard.pop_front();
+                        }
+                        guard.push_back(line.clone());
+                    }
                     cb(GameLogEvent {
                         instance_id: id.clone(),
                         stream: "stdout".into(),
@@ -474,6 +712,7 @@ impl ProcessManager {
         if let Some(stderr) = child.stderr.take() {
             let id = instance_id.clone();
             let cb = Arc::clone(&on_log);
+            let ring = Arc::clone(&tail_lines);
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stderr);
                 let mut buf = Vec::new();
@@ -483,6 +722,12 @@ impl ProcessManager {
                     }
                     let line = decode_log_line(&buf);
                     buf.clear();
+                    if let Ok(mut guard) = ring.lock() {
+                        if guard.len() >= 300 {
+                            guard.pop_front();
+                        }
+                        guard.push_back(line.clone());
+                    }
                     cb(GameLogEvent {
                         instance_id: id.clone(),
                         stream: "stderr".into(),
@@ -491,6 +736,27 @@ impl ProcessManager {
                     });
                 }
             });
+        }
+
+        let title_cancel = CancellationToken::new();
+        if let Some(title) = spec.custom_window_title.clone() {
+            if pid > 0 {
+                let cancel_clone = title_cancel.clone();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval(Duration::from_millis(1500));
+                    loop {
+                        tokio::select! {
+                            _ = cancel_clone.cancelled() => break,
+                            _ = interval.tick() => {
+                                let t = title.clone();
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    apply_window_title_for_pid(pid, &t);
+                                }).await;
+                            }
+                        }
+                    }
+                });
+            }
         }
 
         let (kill_tx, mut kill_rx) = tokio::sync::oneshot::channel::<()>();
@@ -504,6 +770,7 @@ impl ProcessManager {
 
         let running_map = Arc::clone(&self.running);
         let watch_id = instance_id.clone();
+        let game_dir = spec.game_dir.clone();
         tokio::spawn(async move {
             let exit_code = tokio::select! {
                 _ = &mut kill_rx => {
@@ -515,14 +782,24 @@ impl ProcessManager {
                     status.ok().and_then(|s| s.code())
                 }
             };
+            title_cancel.cancel();
             if let Ok(mut guard) = running_map.lock() {
                 guard.remove(&watch_id);
             }
             let crashed = matches!(exit_code, Some(c) if c != 0);
-            on_exit(GameExitEvent {
-                instance_id: watch_id,
-                exit_code,
-                crashed,
+            let lines = tail_lines
+                .lock()
+                .map(|g| g.iter().cloned().collect())
+                .unwrap_or_default();
+            on_exit(GameExitDetails {
+                event: GameExitEvent {
+                    instance_id: watch_id,
+                    exit_code,
+                    crashed,
+                },
+                game_dir,
+                started_at,
+                tail_lines: lines,
             });
         });
 
@@ -634,6 +911,7 @@ mod tests {
             max_memory_mb: 4096,
             extra_jvm_args: vec!["-XX:+UseG1GC".into()],
             authlib: None,
+            launch_options: LaunchOptions::default(),
         })
         .unwrap();
 
@@ -696,6 +974,7 @@ mod tests {
                 api_url: "https://littleskin.cn/api/yggdrasil".into(),
                 prefetched_base64: Some("eyJtZXRhIjp7fX0=".into()),
             }),
+            launch_options: LaunchOptions::default(),
         })
         .unwrap();
 
@@ -774,6 +1053,7 @@ mod tests {
             max_memory_mb: 1024,
             extra_jvm_args: vec![],
             authlib: None,
+            launch_options: LaunchOptions::default(),
         })
         .unwrap();
 
@@ -792,5 +1072,255 @@ mod tests {
         assert!(decoded.contains("ERROR:"));
         assert!(decoded.contains("occurred"));
         assert!(!decoded.ends_with('\n'));
+    }
+
+    #[test]
+    fn split_jvm_args_preserves_quoted_spaces() {
+        let parsed = split_jvm_args(r#"-XX:+UseG1GC -Dfoo="bar baz" -Dpath='C:\My Dir'"#);
+        assert_eq!(
+            parsed,
+            vec![
+                "-XX:+UseG1GC".to_string(),
+                "-Dfoo=bar baz".to_string(),
+                r"-Dpath=C:\My Dir".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn build_launch_spec_applies_window_fullscreen_and_deduplicates_dimensions() {
+        let dir = tempdir().unwrap();
+        let mc_root = dir.path().to_path_buf();
+        std::fs::create_dir_all(mc_root.join("versions/1.21.4")).unwrap();
+        std::fs::write(mc_root.join("versions/1.21.4/1.21.4.jar"), b"jar").unwrap();
+
+        let make_version = || ResolvedVersion {
+            id: "1.21.4".into(),
+            jar_id: "1.21.4".into(),
+            mc_version: "1.21.4".into(),
+            main_class: "net.minecraft.client.main.Main".into(),
+            version_type: "release".into(),
+            assets_id: "19".into(),
+            asset_index: None,
+            java_major: 21,
+            minecraft_arguments: None,
+            arguments: Arguments {
+                jvm: vec![],
+                game: vec![
+                    ArgEntry::Simple("--width".into()),
+                    ArgEntry::Simple("854".into()),
+                    ArgEntry::Simple("--height".into()),
+                    ArgEntry::Simple("480".into()),
+                ],
+            },
+            libraries: vec![],
+            logging: None,
+        };
+        let make_account = || AccountMeta {
+            id: "offline:1".into(),
+            kind: AccountKind::Offline,
+            username: "Steve".into(),
+            uuid: "00000000-0000-3000-8000-000000000000".into(),
+            avatar_url: None,
+            yggdrasil_api_url: None,
+            yggdrasil_server_name: None,
+        };
+
+        let fs_spec = build_launch_spec(LaunchBuildInput {
+            mc_root: mc_root.clone(),
+            version: make_version(),
+            account: make_account(),
+            access_token: "0".into(),
+            java_path: PathBuf::from(r"C:\Java\javaw.exe"),
+            global_isolation: true,
+            isolation_override: IsolationMode::Inherit,
+            min_memory_mb: 1024,
+            max_memory_mb: 2048,
+            extra_jvm_args: vec![],
+            authlib: None,
+            launch_options: LaunchOptions {
+                window_width: Some(1600),
+                window_height: Some(900),
+                fullscreen: true,
+                ..LaunchOptions::default()
+            },
+        })
+        .unwrap();
+        assert!(fs_spec.game_args.contains(&"--fullscreen".to_string()));
+        assert!(!fs_spec.game_args.contains(&"--width".to_string()));
+        assert!(!fs_spec.game_args.contains(&"--height".to_string()));
+
+        let win_spec = build_launch_spec(LaunchBuildInput {
+            mc_root,
+            version: make_version(),
+            account: make_account(),
+            access_token: "0".into(),
+            java_path: PathBuf::from(r"C:\Java\javaw.exe"),
+            global_isolation: true,
+            isolation_override: IsolationMode::Inherit,
+            min_memory_mb: 1024,
+            max_memory_mb: 2048,
+            extra_jvm_args: vec![],
+            authlib: None,
+            launch_options: LaunchOptions {
+                window_width: Some(1600),
+                window_height: Some(900),
+                fullscreen: false,
+                ..LaunchOptions::default()
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            win_spec.game_args.iter().filter(|a| *a == "--width").count(),
+            1
+        );
+        let w_idx = win_spec.game_args.iter().position(|a| a == "--width").unwrap();
+        assert_eq!(win_spec.game_args[w_idx + 1], "1600");
+        let h_idx = win_spec.game_args.iter().position(|a| a == "--height").unwrap();
+        assert_eq!(win_spec.game_args[h_idx + 1], "900");
+    }
+
+    #[test]
+    fn build_launch_spec_handles_quickplay_and_legacy_server_addresses() {
+        let dir = tempdir().unwrap();
+        let mc_root = dir.path().to_path_buf();
+        for v in ["1.21.4", "1.19.4"] {
+            std::fs::create_dir_all(mc_root.join("versions").join(v)).unwrap();
+            std::fs::write(mc_root.join("versions").join(v).join(format!("{v}.jar")), b"jar").unwrap();
+        }
+        let make_spec = |mc_ver: &str, server: &str| {
+            let version = ResolvedVersion {
+                id: mc_ver.into(),
+                jar_id: mc_ver.into(),
+                mc_version: mc_ver.into(),
+                main_class: "net.minecraft.client.main.Main".into(),
+                version_type: "release".into(),
+                assets_id: "19".into(),
+                asset_index: None,
+                java_major: 21,
+                minecraft_arguments: None,
+                arguments: Arguments::default(),
+                libraries: vec![],
+                logging: None,
+            };
+            build_launch_spec(LaunchBuildInput {
+                mc_root: mc_root.clone(),
+                version,
+                account: AccountMeta {
+                    id: "offline:1".into(),
+                    kind: AccountKind::Offline,
+                    username: "Steve".into(),
+                    uuid: "00000000-0000-3000-8000-000000000000".into(),
+                    avatar_url: None,
+                    yggdrasil_api_url: None,
+                    yggdrasil_server_name: None,
+                },
+                access_token: "0".into(),
+                java_path: PathBuf::from(r"C:\Java\javaw.exe"),
+                global_isolation: true,
+                isolation_override: IsolationMode::Inherit,
+                min_memory_mb: 1024,
+                max_memory_mb: 2048,
+                extra_jvm_args: vec![],
+                authlib: None,
+                launch_options: LaunchOptions {
+                    server_address: Some(server.into()),
+                    ..LaunchOptions::default()
+                },
+            })
+            .unwrap()
+        };
+
+        let modern = make_spec("1.21.4", " play.example.com:25566 ");
+        let qp_idx = modern
+            .game_args
+            .iter()
+            .position(|a| a == "--quickPlayMultiplayer")
+            .unwrap();
+        assert_eq!(modern.game_args[qp_idx + 1], "play.example.com:25566");
+
+        let legacy_port = make_spec("1.19.4", "play.example.com:25566");
+        let s_idx = legacy_port.game_args.iter().position(|a| a == "--server").unwrap();
+        assert_eq!(legacy_port.game_args[s_idx + 1], "play.example.com");
+        let p_idx = legacy_port.game_args.iter().position(|a| a == "--port").unwrap();
+        assert_eq!(legacy_port.game_args[p_idx + 1], "25566");
+
+        let legacy_ipv6 = make_spec("1.19.4", "[::1]:25565");
+        let s6 = legacy_ipv6.game_args.iter().position(|a| a == "--server").unwrap();
+        assert_eq!(legacy_ipv6.game_args[s6 + 1], "::1");
+        let p6 = legacy_ipv6.game_args.iter().position(|a| a == "--port").unwrap();
+        assert_eq!(legacy_ipv6.game_args[p6 + 1], "25565");
+
+        let legacy_noport = make_spec("1.19.4", "mc.example.com");
+        let sn = legacy_noport.game_args.iter().position(|a| a == "--server").unwrap();
+        assert_eq!(legacy_noport.game_args[sn + 1], "mc.example.com");
+        assert!(!legacy_noport.game_args.contains(&"--port".to_string()));
+    }
+
+    #[test]
+    fn build_launch_spec_injects_gpu_env_custom_env_and_custom_title() {
+        let dir = tempdir().unwrap();
+        let mc_root = dir.path().to_path_buf();
+        std::fs::create_dir_all(mc_root.join("versions/1.21.4")).unwrap();
+        std::fs::write(mc_root.join("versions/1.21.4/1.21.4.jar"), b"jar").unwrap();
+
+        let mut custom_env = HashMap::new();
+        custom_env.insert("DRI_PRIME".to_string(), "2".to_string());
+        custom_env.insert("MY_VAR".to_string(), "hello".to_string());
+
+        let version = ResolvedVersion {
+            id: "1.21.4".into(),
+            jar_id: "1.21.4".into(),
+            mc_version: "1.21.4".into(),
+            main_class: "net.minecraft.client.main.Main".into(),
+            version_type: "release".into(),
+            assets_id: "19".into(),
+            asset_index: None,
+            java_major: 21,
+            minecraft_arguments: None,
+            arguments: Arguments {
+                jvm: vec![ArgEntry::Simple("-Dminecraft.launcher.brand=${launcher_name}".into())],
+                game: vec![],
+            },
+            libraries: vec![],
+            logging: None,
+        };
+
+        let spec = build_launch_spec(LaunchBuildInput {
+            mc_root,
+            version,
+            account: AccountMeta {
+                id: "offline:1".into(),
+                kind: AccountKind::Offline,
+                username: "Steve".into(),
+                uuid: "00000000-0000-3000-8000-000000000000".into(),
+                avatar_url: None,
+                yggdrasil_api_url: None,
+                yggdrasil_server_name: None,
+            },
+            access_token: "0".into(),
+            java_path: PathBuf::from(r"C:\Java\javaw.exe"),
+            global_isolation: true,
+            isolation_override: IsolationMode::Inherit,
+            min_memory_mb: 1024,
+            max_memory_mb: 2048,
+            extra_jvm_args: vec![],
+            authlib: None,
+            launch_options: LaunchOptions {
+                custom_window_title: Some("My Custom MC".into()),
+                prefer_dedicated_gpu: true,
+                custom_env,
+                ..LaunchOptions::default()
+            },
+        })
+        .unwrap();
+
+        assert_eq!(spec.env.get("SHIM_MCCOMPAT").map(String::as_str), Some("0x800000001"));
+        assert_eq!(spec.env.get("__NV_PRIME_RENDER_OFFLOAD").map(String::as_str), Some("1"));
+        assert_eq!(spec.env.get("DRI_PRIME").map(String::as_str), Some("2"));
+        assert_eq!(spec.env.get("MY_VAR").map(String::as_str), Some("hello"));
+        assert_eq!(spec.custom_window_title.as_deref(), Some("My Custom MC"));
+        assert!(spec.jvm_args.contains(&"-Dminecraft.launcher.brand=My Custom MC".to_string()));
+        assert!(spec.jvm_args.contains(&"-DmcLauncher.windowTitle=My Custom MC".to_string()));
     }
 }

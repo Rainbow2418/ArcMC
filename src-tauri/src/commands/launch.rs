@@ -1,14 +1,16 @@
 use crate::auth::microsoft::refresh_session;
 use crate::auth::yggdrasil::{discover_api_root, ensure_authlib_injector_jar, ensure_valid_session};
 use crate::commands::AppState;
-use crate::config::models::{AccountKind, InstanceOverride, PostLaunchAction};
+use crate::config::models::{
+    merge_launch_options, AccountKind, InstanceOverride, PostLaunchAction,
+};
 use crate::config::probe_host_memory;
 use crate::config::secrets::AccountSecret;
 use crate::error::LauncherError;
 use crate::java::{probe_java_executable, scan_local_javas, select_best_java};
 use crate::minecraft::installer::validate_version_id;
 use crate::minecraft::launch::{
-    build_launch_spec, AuthlibInjection, LaunchBuildInput, RunningInstanceInfo,
+    build_launch_spec, split_jvm_args, AuthlibInjection, LaunchBuildInput, RunningInstanceInfo,
 };
 use crate::minecraft::manifest::resolve_version;
 use chrono::Utc;
@@ -222,10 +224,8 @@ pub async fn launch_game(
         .extra_jvm_args
         .as_deref()
         .unwrap_or(&cfg.memory.extra_jvm_args);
-    let extra_jvm_args: Vec<String> = raw_extra
-        .split_whitespace()
-        .map(|s| s.to_string())
-        .collect();
+    let extra_jvm_args = split_jvm_args(raw_extra);
+    let launch_options = merge_launch_options(&cfg.launch, inst_override.launch.as_ref());
 
     let spec = build_launch_spec(LaunchBuildInput {
         mc_root,
@@ -239,6 +239,7 @@ pub async fn launch_game(
         max_memory_mb,
         extra_jvm_args,
         authlib,
+        launch_options,
     })?;
 
     let post_launch = cfg.post_launch;
@@ -254,7 +255,7 @@ pub async fn launch_game(
             move |ev| {
                 let _ = app_log.emit("game://log", ev);
             },
-            move |ev| {
+            move |details| {
                 if post_launch == PostLaunchAction::HideUntilExit {
                     if let Some(win) = app_exit.get_webview_window("main") {
                         let _ = win.show();
@@ -262,7 +263,7 @@ pub async fn launch_game(
                         let _ = win.set_focus();
                     }
                 }
-                let _ = app_exit.emit("game://exit", ev);
+                let _ = app_exit.emit("game://exit", details.event);
             },
         )
         .await?;
