@@ -63,16 +63,16 @@
 
 如果以后想把这个自用启动器继续升级成“全能主力”，下面这些扩展方向投入产出比最高：
 
-1. **Modrinth / CurseForge 在线 Mod、光影与资源包管理**
-   - 直接在「版本管理」内搜索并下载与当前 MC 版本、加载器精确匹配的 Mod / 光影 / 材质包到隔离目录的 `mods/`、`shaderpacks/`、`resourcepacks/`；支持一键启用/禁用（重命名 `.jar` <-> `.jar.disabled`）与更新检测。
-2. **整合包一键导入与导出（`.mrpack` / CurseForge `.zip`）**
-   - 拖拽或选择整合包压缩包，自动创建独立隔离版本、安装对应原版与 Mod 加载器并并发拉取所有 Mod 与 `overrides/` 配置。
+1. **✅ 已完成（里程碑 1）— Modrinth / CurseForge 在线 Mod、光影与资源包管理**
+   - 直接在「版本管理 → 内容管理」内搜索并下载与当前 MC 版本、加载器精确匹配的 Mod / 光影 / 材质包到隔离目录的 `mods/`、`shaderpacks/`、`resourcepacks/`；支持一键启用/禁用（`.jar` <-> `.jar.disabled`）、自动安装前置依赖、防重复替换与批量更新检测（Modrinth 免 Key，CurseForge 支持可选 DPAPI 加密 Key）。
+2. **✅ 已完成（里程碑 1）— 整合包一键导入与导出（`.mrpack` / CurseForge `.zip`）**
+   - 支持导入 `.mrpack` 与 CurseForge `.zip` 预览并自动创建独立隔离版本、安装原版与加载器、并发拉取文件并解压 `overrides/`（取消自动回滚，单文件失败不作废整包），支持将本地版本导出为 `.mrpack`。
 3. **3D 皮肤与披风预览**
    - 在首页与账号卡片接入轻量 WebGL 皮肤渲染（如 `skinview3d`），自动展示正版或 LittleSkin 等外置皮肤站的 3D 角色模型。
-4. **智能崩溃日志分析器**
-   - 游戏异常退出时，自动扫描最新 `crash-reports/` 与最后 200 行日志，精准识别常见原因（Java 版本不匹配、缺少前置 Mod、显卡驱动/内存溢出 `OutOfMemoryError`、Mixin 冲突）并给出中文修复建议。
-5. **窗口启动参数与游戏快捷选项**
-   - 支持自定义游戏窗口初始宽高（`--width` / `--height`）、全屏启动、启动后自动直连指定服务器（`--quickPlayMultiplayer` / `--server`）、自定义游戏窗口标题与环境变量（如强制双显卡笔记本使用独立显卡）。
+4. **✅ 已完成（里程碑 1）— 智能崩溃日志分析器**
+   - 游戏异常退出时，自动扫描最新 `crash-reports/`、`hs_err_pid*.log` 与末尾 300 行日志，精准识别 9 类高频故障原因并输出中文修复建议与一键跳转操作（亦支持在日志面板手动点击「分析最近崩溃」）。
+5. **✅ 已完成（里程碑 1）— 窗口启动参数与游戏快捷选项**
+   - 支持全局与单版本三态覆盖：窗口初始宽高（`--width` / `--height`）、全屏启动（`--fullscreen`）、启动后自动直连服务器（1.20+ `--quickPlayMultiplayer` / 旧版 `--server --port`）、自定义 Windows 游戏窗口标题（Win32 `SetWindowTextW`）、独立显卡优先与自定义进程环境变量。
 6. **更多加载器支持（Quilt / OptiFine / LiteLoader）**
    - 在现有 Fabric/Forge/NeoForge 安装框架上扩展 Quilt Meta 安装与 OptiFine 附加安装。
 7. **便携模式（Portable Mode）与配置导入导出**
