@@ -1,5 +1,6 @@
 import {
   Cpu,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -44,6 +45,7 @@ export function SettingsPage() {
     scanningJava,
     refreshJavas,
     refreshLocalVersions,
+    startDownloadJava,
     pushToast,
   } = useAppStore();
 
@@ -235,6 +237,53 @@ export function SettingsPage() {
             className="h-4 w-4 cursor-pointer"
           />
         </label>
+
+        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3">
+          <div>
+            <div className="text-sm font-medium">缺少兼容 Java 时启动自动下载</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              开启后，启动游戏或安装整合包若本机缺少所需 Java 版本，将自动从 Mojang / BMCLAPI 镜像拉取
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={config.java.autoDownload ?? true}
+            onChange={(e) =>
+              updateConfig({
+                ...config,
+                java: { ...config.java, autoDownload: e.target.checked },
+              })
+            }
+            className="h-4 w-4 cursor-pointer"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-black/10 p-3 text-xs">
+          <span className="font-medium text-[var(--text-secondary)]">
+            一键下载常用 Java 运行时（Mojang 官方 / BMCLAPI 加速）
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {[8, 17, 21].map((ver) => {
+              const hasVer = javas.some((j) => j.majorVersion === ver);
+              return (
+                <button
+                  key={ver}
+                  type="button"
+                  onClick={() => startDownloadJava(ver)}
+                  title={hasVer ? `本机已有 Java ${ver}，点击可重新下载修复` : `下载 Java ${ver}`}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    hasVer
+                      ? 'border border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                      : 'border border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)] hover:brightness-110'
+                  }`}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{hasVer ? `Java ${ver} 已安装` : `下载 Java ${ver}`}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="flex flex-col gap-2">
           {javas.length === 0 ? (

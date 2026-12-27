@@ -14,6 +14,7 @@ import type {
   HostMemoryInfo,
   InstallContentResult,
   InstanceOverride,
+  JavaAutoDownloadEvent,
   JavaInstallation,
   JavaMatchResult,
   LaunchResponse,
@@ -94,6 +95,8 @@ export const api = {
   probeJavaPath: (path: string) => invoke<JavaInstallation>('probe_java_path', { path }),
   matchJavaForVersion: (versionId: string) =>
     invoke<JavaMatchResult>('match_java_for_version', { versionId }),
+  downloadJavaRuntime: (taskId: string, majorVersion: number) =>
+    invoke<JavaInstallation>('download_java_runtime', { taskId, majorVersion }),
 
   listLocalVersions: () => invoke<LocalVersionSummary[]>('list_local_versions'),
   fetchRemoteVersions: () => invoke<VersionManifest>('fetch_remote_versions'),
@@ -270,6 +273,8 @@ export const api = {
 
   onDownloadProgress: (cb: (p: DownloadProgress) => void): Promise<UnlistenFn> =>
     listen<DownloadProgress>('download://progress', (e) => cb(e.payload)),
+  onJavaAutoDownload: (cb: (ev: JavaAutoDownloadEvent) => void): Promise<UnlistenFn> =>
+    listen<JavaAutoDownloadEvent>('java://auto-download', (e) => cb(e.payload)),
   onGameLog: (cb: (ev: GameLogEvent) => void): Promise<UnlistenFn> =>
     listen<GameLogEvent>('game://log', (e) => cb(e.payload)),
   onGameExit: (cb: (ev: GameExitEvent) => void): Promise<UnlistenFn> =>

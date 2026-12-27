@@ -28,6 +28,7 @@ export interface DownloadSettings {
 
 export interface JavaSettings {
   autoSelect: boolean;
+  autoDownload?: boolean;
   customJavaPath?: string | null;
   extraJavaPaths: string[];
 }
@@ -119,6 +120,13 @@ export interface JavaMatchResult {
   selected?: JavaInstallation | null;
   requiredMajor: number;
   warning?: string | null;
+}
+
+export interface JavaAutoDownloadEvent {
+  taskId: string;
+  majorVersion: number;
+  status: 'running' | 'done' | 'error' | 'cancelled';
+  errorMessage?: string | null;
 }
 
 export interface LocalVersionSummary {

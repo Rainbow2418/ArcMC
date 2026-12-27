@@ -1,11 +1,14 @@
 use crate::commands::AppState;
+use crate::download::DownloadPool;
 use crate::error::LauncherError;
+use crate::java::download::download_java_runtime as dl_java_runtime;
 use crate::java::{
     probe_java_executable, scan_local_javas, select_best_java, JavaInstallation, JavaMatchResult,
 };
 use crate::minecraft::manifest::resolve_version;
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
+use tokio_util::sync::CancellationToken;
 
 #[tauri::command]
 pub async fn scan_javas(state: State<'_, AppState>) -> Result<Vec<JavaInstallation>, LauncherError> {
@@ -90,4 +93,57 @@ pub async fn match_java_for_version(
         .await
         .map_err(|e| LauncherError::Internal(e.to_string()))?;
     Ok(select_best_java(&javas, required))
+}
+
+#[tauri::command]
+pub async fn download_java_runtime(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    major_version: u32,
+) -> Result<JavaInstallation, LauncherError> {
+    let (cfg, app_data_dir) = {
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        (guard.get(), guard.app_data_dir().to_path_buf())
+    };
+
+    let cancel = CancellationToken::new();
+    {
+        let mut map = state
+            .downloads
+            .lock()
+            .map_err(|_| LauncherError::Internal("下载队列锁异常".into()))?;
+        map.insert(task_id.clone(), cancel.clone());
+    }
+
+    let pool = DownloadPool::new(
+        state.client.clone(),
+        cfg.download.concurrency,
+        cfg.download.source,
+        cfg.download.max_retries,
+    );
+    let runtimes_dir = app_data_dir.join("runtimes");
+    let app_clone = app.clone();
+    let res = dl_java_runtime(
+        &state.client,
+        &pool,
+        cfg.download.source,
+        &runtimes_dir,
+        &task_id,
+        major_version,
+        cancel,
+        move |progress| {
+            let _ = app_clone.emit("download://progress", progress);
+        },
+    )
+    .await;
+
+    if let Ok(mut map) = state.downloads.lock() {
+        map.remove(&task_id);
+    }
+
+    res
 }

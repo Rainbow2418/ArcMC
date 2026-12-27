@@ -25,7 +25,7 @@ const initialConfig: AppConfig = {
   activeAccountId: null,
   accounts: [],
   download: { source: 'bmclapi', concurrency: 32, maxRetries: 3 },
-  java: { autoSelect: true, customJavaPath: null, extraJavaPaths: [] },
+  java: { autoSelect: true, autoDownload: true, customJavaPath: null, extraJavaPaths: [] },
   memory: { autoAllocate: true, minMb: 1024, maxMb: 4096, extraJvmArgs: '' },
   microsoft: {
     clientId: '',
@@ -55,6 +55,7 @@ const initialConfig: AppConfig = {
 };
 
 let latestConfig: AppConfig = initialConfig;
+const mockStartDownloadJava = vi.fn();
 
 vi.mock('../store/appStore', () => ({
   useAppStore: () => {
@@ -70,6 +71,7 @@ vi.mock('../store/appStore', () => ({
       scanningJava: false,
       refreshJavas: vi.fn(),
       refreshLocalVersions: vi.fn(),
+      startDownloadJava: mockStartDownloadJava,
       pushToast: vi.fn(),
     };
   },
@@ -118,5 +120,16 @@ describe('SettingsPage customEnv textarea editing', () => {
     fireEvent.change(maxSlider, { target: { value: '6144' } });
     expect(latestConfig.memory.maxMb).toBe(6144);
     expect(latestConfig.memory.minMb).toBe(2048);
+  });
+
+  it('triggers one-click Java runtime download and toggles autoDownload setting', () => {
+    render(<SettingsPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /下载 Java 21/i }));
+    expect(mockStartDownloadJava).toHaveBeenCalledWith(21);
+
+    const autoDlCheckbox = screen.getByLabelText(/缺少兼容 Java 时启动自动下载/i);
+    fireEvent.click(autoDlCheckbox);
+    expect(latestConfig.java.autoDownload).toBe(false);
   });
 });

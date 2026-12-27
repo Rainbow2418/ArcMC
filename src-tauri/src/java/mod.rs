@@ -1,3 +1,5 @@
+pub mod download;
+
 use crate::error::LauncherError;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -28,7 +30,7 @@ pub struct JavaMatchResult {
     pub warning: Option<String>,
 }
 
-fn parse_major_version(version_str: &str) -> Option<u32> {
+pub(crate) fn parse_major_version(version_str: &str) -> Option<u32> {
     let trimmed = version_str.trim().trim_matches('"');
     let mut parts = trimmed.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty());
     let first: u32 = parts.next()?.parse().ok()?;
@@ -299,6 +301,7 @@ pub fn scan_local_javas(extra_paths: &[String]) -> Vec<JavaInstallation> {
     if let Ok(appdata) = std::env::var("APPDATA") {
         search_roots.push(PathBuf::from(appdata).join(".minecraft").join("runtime"));
     }
+    search_roots.push(crate::config::models::default_app_data_dir().join("runtimes"));
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         search_roots.push(
             PathBuf::from(local)
@@ -421,6 +424,19 @@ pub fn select_best_java(javas: &[JavaInstallation], required_major: u32) -> Java
     }
 }
 
+pub fn needs_auto_download(matched: &JavaMatchResult) -> bool {
+    match &matched.selected {
+        None => true,
+        Some(sel) => {
+            if matched.required_major <= 8 {
+                sel.major_version != 8
+            } else {
+                sel.major_version < matched.required_major
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,5 +506,46 @@ mod tests {
             !found.is_empty(),
             "expected at least one local Java installation on host"
         );
+    }
+
+    #[test]
+    fn needs_auto_download_flags_missing_and_incompatible_versions() {
+        let mk = |major: u32| JavaInstallation {
+            path: PathBuf::from(format!(r"C:\Java\jdk{major}\bin\javaw.exe")),
+            full_version: format!("{major}.0.1"),
+            major_version: major,
+            vendor: "Temurin".into(),
+            is_64bit: true,
+        };
+
+        assert!(needs_auto_download(&JavaMatchResult {
+            selected: None,
+            required_major: 21,
+            warning: Some("missing".into()),
+        }));
+
+        assert!(needs_auto_download(&JavaMatchResult {
+            selected: Some(mk(21)),
+            required_major: 8,
+            warning: Some("need 8".into()),
+        }));
+
+        assert!(needs_auto_download(&JavaMatchResult {
+            selected: Some(mk(17)),
+            required_major: 21,
+            warning: Some("too old".into()),
+        }));
+
+        assert!(!needs_auto_download(&JavaMatchResult {
+            selected: Some(mk(21)),
+            required_major: 17,
+            warning: Some("newer".into()),
+        }));
+
+        assert!(!needs_auto_download(&JavaMatchResult {
+            selected: Some(mk(21)),
+            required_major: 21,
+            warning: None,
+        }));
     }
 }

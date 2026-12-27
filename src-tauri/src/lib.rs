@@ -73,6 +73,7 @@ pub fn run() {
             commands::java::scan_javas,
             commands::java::probe_java_path,
             commands::java::match_java_for_version,
+            commands::java::download_java_runtime,
             commands::versions::list_local_versions,
             commands::versions::fetch_remote_versions,
             commands::versions::list_loader_versions,

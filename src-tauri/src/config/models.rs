@@ -72,10 +72,16 @@ impl Default for DownloadSettings {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaSettings {
     pub auto_select: bool,
+    #[serde(default = "default_true")]
+    pub auto_download: bool,
     pub custom_java_path: Option<String>,
     pub extra_java_paths: Vec<String>,
 }
@@ -84,6 +90,7 @@ impl Default for JavaSettings {
     fn default() -> Self {
         Self {
             auto_select: true,
+            auto_download: true,
             custom_java_path: None,
             extra_java_paths: Vec::new(),
         }

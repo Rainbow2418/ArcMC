@@ -40,7 +40,7 @@ const FALLBACK_CONFIG: AppConfig = {
   activeAccountId: null,
   accounts: [],
   download: { source: 'bmclapi', concurrency: 32, maxRetries: 3 },
-  java: { autoSelect: true, customJavaPath: null, extraJavaPaths: [] },
+  java: { autoSelect: true, autoDownload: true, customJavaPath: null, extraJavaPaths: [] },
   memory: { autoAllocate: true, minMb: 1024, maxMb: 4096, extraJvmArgs: '' },
   microsoft: {
     clientId: '',
@@ -110,6 +110,7 @@ interface AppStoreValue {
     loader: LoaderSelection;
   }) => Promise<void>;
   cancelDownload: (taskId: string) => Promise<void>;
+  startDownloadJava: (majorVersion: number) => Promise<void>;
   launchVersion: (versionId: string, overrideServerAddress?: string | null) => Promise<void>;
   killRunningGame: (instanceId: string) => Promise<void>;
   multiplayerStatus: MultiplayerStatus | null;
@@ -210,6 +211,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     let disposed = false;
     let unsubProgress: (() => void) | undefined;
+    let unsubJavaAuto: (() => void) | undefined;
     let unsubLog: (() => void) | undefined;
     let unsubExit: (() => void) | undefined;
 
@@ -294,11 +296,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       unsubExit = u3;
+
+      if (typeof api.onJavaAutoDownload === 'function') {
+        const u4 = await api.onJavaAutoDownload((ev) => {
+          if (ev.status === 'running') {
+            setDownloadTasks((prev) => [
+              {
+                taskId: ev.taskId,
+                label: `自动下载 Java ${ev.majorVersion}`,
+                stage: `正在获取 Java ${ev.majorVersion} 运行时...`,
+                completedFiles: 0,
+                totalFiles: 0,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                speedBytesPerSec: 0,
+                status: 'running',
+              },
+              ...prev.filter((t) => t.taskId !== ev.taskId),
+            ]);
+            setDownloadDrawerOpen(true);
+            pushToast('info', `缺少兼容的 Java ${ev.majorVersion}，正在自动下载...`);
+          } else if (ev.status === 'done') {
+            setDownloadTasks((prev) =>
+              prev.map((t) =>
+                t.taskId === ev.taskId
+                  ? { ...t, status: 'done', stage: `Java ${ev.majorVersion} 下载完成` }
+                  : t,
+              ),
+            );
+            refreshJavas();
+            pushToast('success', `Java ${ev.majorVersion} 下载完成，正在启动游戏...`);
+          } else {
+            const cancelled = ev.status === 'cancelled';
+            setDownloadTasks((prev) =>
+              prev.map((t) =>
+                t.taskId === ev.taskId
+                  ? {
+                      ...t,
+                      status: cancelled ? 'cancelled' : 'error',
+                      stage: cancelled ? '已取消' : '下载失败',
+                      errorMessage: ev.errorMessage ?? undefined,
+                    }
+                  : t,
+              ),
+            );
+          }
+        });
+        if (disposed) {
+          u4();
+          return;
+        }
+        unsubJavaAuto = u4;
+      }
     })();
 
     return () => {
       disposed = true;
       unsubProgress?.();
+      unsubJavaAuto?.();
       unsubLog?.();
       unsubExit?.();
     };
@@ -426,6 +481,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!isTauriRuntime()) return;
     await api.cancelDownloadTask(taskId);
   }, []);
+
+  const startDownloadJava = useCallback(
+    async (majorVersion: number) => {
+      const taskId = `java-${majorVersion}-${Date.now()}`;
+      setDownloadTasks((prev) => [
+        {
+          taskId,
+          label: `Java ${majorVersion} 运行时`,
+          stage: `准备下载 Java ${majorVersion}...`,
+          completedFiles: 0,
+          totalFiles: 0,
+          downloadedBytes: 0,
+          totalBytes: 0,
+          speedBytesPerSec: 0,
+          status: 'running',
+        },
+        ...prev,
+      ]);
+      setDownloadDrawerOpen(true);
+      try {
+        const installed = await api.downloadJavaRuntime(taskId, majorVersion);
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId
+              ? { ...t, status: 'done', stage: `Java ${installed.majorVersion} 安装完成` }
+              : t,
+          ),
+        );
+        pushToast('success', `Java ${installed.majorVersion} (${installed.fullVersion}) 已就绪`);
+        await refreshJavas();
+      } catch (e) {
+        const msg = formatError(e);
+        const cancelled = msg.includes('取消');
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId
+              ? {
+                  ...t,
+                  status: cancelled ? 'cancelled' : 'error',
+                  stage: cancelled ? '已取消' : '下载失败',
+                  errorMessage: msg,
+                }
+              : t,
+          ),
+        );
+        pushToast(cancelled ? 'info' : 'error', msg);
+      }
+    },
+    [pushToast, refreshJavas],
+  );
 
   const refreshMultiplayerStatus = useCallback(async () => {
     if (!isTauriRuntime() || typeof api.getMultiplayerStatus !== 'function') return;
@@ -649,6 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         refreshLocalVersions,
         startInstallVersion,
         cancelDownload,
+        startDownloadJava,
         launchVersion,
         killRunningGame,
         multiplayerStatus,

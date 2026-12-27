@@ -7,8 +7,10 @@ use crate::config::models::{
 use crate::config::probe_host_memory;
 use crate::config::secrets::AccountSecret;
 use crate::crash::{analyze_crash, find_latest_report, CrashAnalysis, CrashInput};
+use crate::download::DownloadPool;
 use crate::error::LauncherError;
-use crate::java::{probe_java_executable, scan_local_javas, select_best_java};
+use crate::java::download::download_java_runtime;
+use crate::java::{needs_auto_download, probe_java_executable, scan_local_javas, select_best_java};
 use crate::minecraft::installer::validate_version_id;
 use crate::minecraft::launch::{
     build_launch_spec, resolve_game_dir, split_jvm_args, AuthlibInjection, LaunchBuildInput,
@@ -197,17 +199,98 @@ pub async fn launch_game(
             .await
             .map_err(|e| LauncherError::Internal(e.to_string()))?;
         let matched = select_best_java(&javas, resolved.java_major);
-        java_warning = matched.warning.clone();
-        matched
-            .selected
-            .ok_or_else(|| {
-                LauncherError::Java(
-                    matched
-                        .warning
-                        .unwrap_or_else(|| "未找到可用 Java 运行时".into()),
-                )
-            })?
-            .path
+        if cfg.java.auto_download && needs_auto_download(&matched) {
+            let task_id = format!(
+                "java-auto-{}-{}",
+                resolved.java_major,
+                uuid::Uuid::new_v4().simple()
+            );
+            let cancel = tokio_util::sync::CancellationToken::new();
+            {
+                let mut map = state
+                    .downloads
+                    .lock()
+                    .map_err(|_| LauncherError::Internal("下载队列锁异常".into()))?;
+                map.insert(task_id.clone(), cancel.clone());
+            }
+            let _ = app.emit(
+                "java://auto-download",
+                serde_json::json!({
+                    "taskId": task_id,
+                    "majorVersion": resolved.java_major,
+                    "status": "running",
+                }),
+            );
+            let pool = DownloadPool::new(
+                state.client.clone(),
+                cfg.download.concurrency,
+                cfg.download.source,
+                cfg.download.max_retries,
+            );
+            let runtimes_dir = app_data_dir.join("runtimes");
+            let app_dl = app.clone();
+            let dl_res = download_java_runtime(
+                &state.client,
+                &pool,
+                cfg.download.source,
+                &runtimes_dir,
+                &task_id,
+                resolved.java_major,
+                cancel,
+                move |progress| {
+                    let _ = app_dl.emit("download://progress", progress);
+                },
+            )
+            .await;
+
+            if let Ok(mut map) = state.downloads.lock() {
+                map.remove(&task_id);
+            }
+
+            match dl_res {
+                Ok(installed) => {
+                    let _ = app.emit(
+                        "java://auto-download",
+                        serde_json::json!({
+                            "taskId": task_id,
+                            "majorVersion": resolved.java_major,
+                            "status": "done",
+                        }),
+                    );
+                    java_warning = None;
+                    installed.path
+                }
+                Err(err) => {
+                    let status_str = if matches!(err, LauncherError::Cancelled) {
+                        "cancelled"
+                    } else {
+                        "error"
+                    };
+                    let _ = app.emit(
+                        "java://auto-download",
+                        serde_json::json!({
+                            "taskId": task_id,
+                            "majorVersion": resolved.java_major,
+                            "status": status_str,
+                            "errorMessage": err.to_string(),
+                        }),
+                    );
+                    return Err(err);
+                }
+            }
+        } else {
+            java_warning = matched.warning.clone();
+            matched
+                .selected
+                .ok_or_else(|| {
+                    LauncherError::Java(
+                        matched
+                            .warning
+                            .unwrap_or_else(|| "未找到可用 Java 运行时".into()),
+                    )
+                })?
+                .path
+        }
     };
 
     // 3. Resolve memory & extra JVM args

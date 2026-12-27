@@ -2,7 +2,8 @@ use crate::commands::AppState;
 use crate::config::models::{AppConfig, InstanceOverride};
 use crate::download::DownloadPool;
 use crate::error::LauncherError;
-use crate::java::{scan_local_javas, select_best_java};
+use crate::java::download::download_java_runtime;
+use crate::java::{needs_auto_download, scan_local_javas, select_best_java};
 use crate::minecraft::installer::fabric::list_fabric_versions;
 use crate::minecraft::installer::forge::{list_forge_versions, list_neoforge_versions};
 use crate::minecraft::installer::{
@@ -102,40 +103,15 @@ pub async fn install_game_version(
 ) -> Result<String, LauncherError> {
     validate_version_id(&custom_version_id)?;
 
-    let cfg = {
+    let (cfg, app_data_dir) = {
         let guard = state
             .config
             .lock()
             .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
-        guard.get()
+        (guard.get(), guard.app_data_dir().to_path_buf())
     };
 
     let mc_root = PathBuf::from(&cfg.minecraft_dir);
-
-    // Determine Java executable if needed for Forge/NeoForge processors
-    let java_path = if matches!(
-        loader,
-        LoaderSelection::Forge { .. } | LoaderSelection::NeoForge { .. }
-    ) {
-        if !cfg.java.auto_select {
-            cfg.java.custom_java_path.as_ref().map(PathBuf::from)
-        } else {
-            let mut extra = cfg.java.extra_java_paths.clone();
-            if let Some(custom) = &cfg.java.custom_java_path {
-                extra.push(custom.clone());
-            }
-            let required_java = recommended_java_for_mc_version(&mc_root, &mc_version);
-            let javas = tokio::task::spawn_blocking(move || scan_local_javas(&extra))
-                .await
-                .map_err(|e| LauncherError::Internal(e.to_string()))?;
-            select_best_java(&javas, required_java)
-                .selected
-                .or_else(|| javas.into_iter().next())
-                .map(|j| j.path)
-        }
-    } else {
-        None
-    };
 
     let cancel = CancellationToken::new();
     {
@@ -157,6 +133,63 @@ pub async fn install_game_version(
     let on_progress = Arc::new(move |progress| {
         let _ = app_clone.emit("download://progress", progress);
     });
+
+    // Determine Java executable if needed for Forge/NeoForge processors (auto-download if missing)
+    let java_path = if matches!(
+        loader,
+        LoaderSelection::Forge { .. } | LoaderSelection::NeoForge { .. }
+    ) {
+        if !cfg.java.auto_select {
+            cfg.java.custom_java_path.as_ref().map(PathBuf::from)
+        } else {
+            let mut extra = cfg.java.extra_java_paths.clone();
+            if let Some(custom) = &cfg.java.custom_java_path {
+                extra.push(custom.clone());
+            }
+            let required_java = recommended_java_for_mc_version(&mc_root, &mc_version);
+            let javas = match tokio::task::spawn_blocking(move || scan_local_javas(&extra)).await {
+                Ok(j) => j,
+                Err(e) => {
+                    if let Ok(mut map) = state.downloads.lock() {
+                        map.remove(&task_id);
+                    }
+                    return Err(LauncherError::Internal(e.to_string()));
+                }
+            };
+            let matched = select_best_java(&javas, required_java);
+            if cfg.java.auto_download && needs_auto_download(&matched) {
+                let runtimes_dir = app_data_dir.join("runtimes");
+                let prog = Arc::clone(&on_progress);
+                match download_java_runtime(
+                    &state.client,
+                    &pool,
+                    cfg.download.source,
+                    &runtimes_dir,
+                    &task_id,
+                    required_java,
+                    cancel.clone(),
+                    move |p| prog(p),
+                )
+                .await
+                {
+                    Ok(installed) => Some(installed.path),
+                    Err(e) => {
+                        if let Ok(mut map) = state.downloads.lock() {
+                            map.remove(&task_id);
+                        }
+                        return Err(e);
+                    }
+                }
+            } else {
+                matched
+                    .selected
+                    .or_else(|| javas.into_iter().next())
+                    .map(|j| j.path)
+            }
+        }
+    } else {
+        None
+    };
 
     let res = install_version(InstallContext {
         task_id: task_id.clone(),

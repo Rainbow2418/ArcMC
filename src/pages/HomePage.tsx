@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Cpu,
+  Download,
   DownloadCloud,
   HardDrive,
   Layers,
@@ -24,6 +25,7 @@ export function HomePage() {
     runningGames,
     launchVersion,
     killRunningGame,
+    startDownloadJava,
     setActiveTab,
     setConsoleDrawerOpen,
   } = useAppStore();
@@ -119,9 +121,21 @@ export function HomePage() {
 
       {/* Java Compatibility Warning */}
       {javaMatch?.warning && (
-        <section className="glass-card flex items-center gap-2.5 rounded-2xl border-amber-500/40 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-          <span>{javaMatch.warning}</span>
+        <section className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border-amber-500/40 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>{javaMatch.warning}</span>
+          </div>
+          {javaMatch.requiredMajor > 0 && (
+            <button
+              type="button"
+              onClick={() => startDownloadJava(javaMatch.requiredMajor)}
+              className="btn-accent flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>一键下载 Java {javaMatch.requiredMajor}</span>
+            </button>
+          )}
         </section>
       )}
 
