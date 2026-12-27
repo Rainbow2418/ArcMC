@@ -19,7 +19,7 @@ const NAV_GROUPS: {
     items: [
       { id: 'home', label: '启动游戏', icon: Play },
       { id: 'instances', label: '版本管理', icon: Layers },
-      { id: 'download', label: '版本下载', icon: DownloadCloud },
+      { id: 'download', label: '下载中心', icon: DownloadCloud },
       { id: 'multiplayer', label: '多人联机', icon: Radio },
       { id: 'accounts', label: '账号管理', icon: UserCircle2 },
     ],

@@ -83,7 +83,8 @@ describe('InstancesPage workflows', () => {
     mockDelete.mockClear();
     render(<InstancesPage />);
 
-    fireEvent.click(screen.getByRole('button', { name: /删除/i }));
+    fireEvent.click(screen.getByRole('button', { name: /更多操作 1\.21\.4-Fabric/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /删除/i }));
     expect(mockDelete).not.toHaveBeenCalled();
     expect(await screen.findByText(/确认删除版本 1\.21\.4-Fabric/i)).toBeInTheDocument();
 
@@ -133,7 +134,8 @@ describe('InstancesPage workflows', () => {
     mockCreateShortcut.mockClear();
     render(<InstancesPage />);
 
-    fireEvent.click(screen.getByRole('button', { name: /桌面快捷方式/i }));
+    fireEvent.click(screen.getByRole('button', { name: /更多操作 1\.21\.4-Fabric/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /桌面快捷方式/i }));
     await waitFor(() => {
       expect(mockCreateShortcut).toHaveBeenCalledWith('1.21.4-Fabric');
     });

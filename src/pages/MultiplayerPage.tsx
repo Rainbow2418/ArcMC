@@ -189,7 +189,7 @@ export function MultiplayerPage() {
 
   const handleDirectLaunch = async () => {
     if (!launchVerId) {
-      pushToast('error', '请先在「版本下载」安装一个游戏版本');
+      pushToast('error', '请先在「下载中心」安装一个游戏版本');
       return;
     }
     await launchVersion(launchVerId, status.localUrl ?? null);

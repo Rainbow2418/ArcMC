@@ -205,86 +205,58 @@ export function SavedServersCard({ selectedVersionId }: { selectedVersionId: str
             return (
               <div
                 key={srv.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] px-3.5 py-2.5"
+                className="group flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-3.5 transition hover:border-[var(--accent)]/60"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  {ping?.favicon?.startsWith('data:image/') ? (
-                    <img
-                      src={ping.favicon}
-                      alt={srv.name}
-                      className="h-10 w-10 shrink-0 rounded-lg bg-black/20 object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[var(--text-secondary)]">
-                      <Server className="h-4 w-4" />
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-xs font-bold">{srv.name}</span>
-                      <span className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
-                        {srv.address}
-                      </span>
-                      {srv.preferredVersionId && (
-                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                          {srv.preferredVersionId}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
-                      {isPinging && !ping ? (
-                        <span className="text-[var(--text-secondary)]">正在检测...</span>
-                      ) : ping?.online ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-400">
-                          <Wifi className="h-3 w-3" />
-                          <span>
-                            在线
-                            {ping.playersOnline !== null &&
-                            ping.playersOnline !== undefined &&
-                            ping.playersMax !== null &&
-                            ping.playersMax !== undefined
-                              ? ` · ${ping.playersOnline}/${ping.playersMax}`
-                              : ''}
-                            {ping.latencyMs !== null && ping.latencyMs !== undefined
-                              ? ` · ${ping.latencyMs} ms`
-                              : ''}
+                {/* Top row: Icon + Name + Live Status + Join CTA */}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    {ping?.favicon?.startsWith('data:image/') ? (
+                      <img
+                        src={ping.favicon}
+                        alt={srv.name}
+                        className="h-9 w-9 shrink-0 rounded-lg bg-black/20 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[var(--text-secondary)]">
+                        <Server className="h-4 w-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold">{srv.name}</div>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                        {isPinging && !ping ? (
+                          <span className="text-[var(--text-secondary)]">正在检测...</span>
+                        ) : ping?.online ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-400">
+                            <Wifi className="h-3 w-3" />
+                            <span>
+                              在线
+                              {ping.playersOnline !== null &&
+                              ping.playersOnline !== undefined &&
+                              ping.playersMax !== null &&
+                              ping.playersMax !== undefined
+                                ? ` · ${ping.playersOnline}/${ping.playersMax}`
+                                : ''}
+                              {ping.latencyMs !== null && ping.latencyMs !== undefined
+                                ? ` · ${ping.latencyMs} ms`
+                                : ''}
+                            </span>
                           </span>
-                        </span>
-                      ) : ping ? (
-                        <span
-                          title={ping.error ?? undefined}
-                          className="inline-flex items-center gap-1 text-rose-400"
-                        >
-                          <WifiOff className="h-3 w-3" />
-                          <span>离线</span>
-                        </span>
-                      ) : (
-                        <span className="text-[var(--text-secondary)]">未检测</span>
-                      )}
-                      {ping?.motd && (
-                        <span className="truncate text-[var(--text-secondary)]">{ping.motd}</span>
-                      )}
+                        ) : ping ? (
+                          <span
+                            title={ping.error ?? undefined}
+                            className="inline-flex items-center gap-1 text-rose-400"
+                          >
+                            <WifiOff className="h-3 w-3" />
+                            <span>离线</span>
+                          </span>
+                        ) : (
+                          <span className="text-[var(--text-secondary)]">未检测</span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={`编辑 ${srv.name}`}
-                    onClick={() => openEditModal(srv)}
-                    className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`删除 ${srv.name}`}
-                    onClick={() => handleDelete(srv)}
-                    className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-rose-500/20 hover:text-rose-400"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
                   <button
                     type="button"
                     disabled={!canJoin}
@@ -296,11 +268,47 @@ export function SavedServersCard({ selectedVersionId }: { selectedVersionId: str
                           : `使用 ${targetVer} 直连 ${srv.address}`
                     }
                     onClick={() => canJoin && launchVersion(targetVer, srv.address)}
-                    className="btn-accent flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-45"
+                    className="btn-accent flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-45"
                   >
                     <Play className="h-3 w-3 fill-current" />
                     <span>一键进服</span>
                   </button>
+                </div>
+
+                {/* Bottom row: Address + Version + MOTD + Edit/Delete */}
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)]/50 pt-2 text-[11px]">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="shrink-0 font-mono text-[10px] text-[var(--text-secondary)]">
+                      {srv.address}
+                    </span>
+                    {srv.preferredVersionId && (
+                      <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                        {srv.preferredVersionId}
+                      </span>
+                    )}
+                    {ping?.motd && (
+                      <span className="truncate text-[var(--text-secondary)]">{ping.motd}</span>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-70 transition group-hover:opacity-100 focus-within:opacity-100">
+                    <button
+                      type="button"
+                      aria-label={`编辑 ${srv.name}`}
+                      onClick={() => openEditModal(srv)}
+                      className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除 ${srv.name}`}
+                      onClick={() => handleDelete(srv)}
+                      className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-rose-500/20 hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

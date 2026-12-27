@@ -185,9 +185,123 @@ export function AccountsPage() {
         </p>
       </div>
 
-      {/* Add Account Panel */}
-      <section className="glass-card rounded-2xl p-5">
-        <div className="mb-4 flex gap-2">
+      {/* Two-Column Stage + Switcher/Add Layout */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
+        {/* Left: 3D Character Stage */}
+        <section className="glass-card flex flex-col items-center gap-3 rounded-2xl p-5 text-center xl:sticky xl:top-0">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            当前角色预览
+          </div>
+          <SkinViewer3D account={activeAccount} width={200} height={260} showControls />
+          {activeAccount ? (
+            <div className="w-full space-y-1 border-t border-[var(--border-subtle)]/60 pt-3">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <span className="truncate text-base font-bold">{activeAccount.username}</span>
+                <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                  {activeAccount.kind === 'official'
+                    ? '微软正版'
+                    : activeAccount.kind === 'yggdrasil'
+                      ? activeAccount.yggdrasilServerName || '外置登录'
+                      : '离线账号'}
+                </span>
+              </div>
+              <div className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
+                {activeAccount.uuid}
+              </div>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                拖拽角色可 360° 旋转查看皮肤与披风
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--text-secondary)]">
+              添加并选中账号后可实时预览 3D 皮肤
+            </p>
+          )}
+        </section>
+
+        {/* Right: Saved Accounts Switcher + Add Account */}
+        <div className="flex min-w-0 flex-col gap-5">
+          {/* Saved Accounts List (Top for quick switching) */}
+          <section className="glass-card rounded-2xl p-5">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              已保存的账号（{config.accounts.length}）
+            </h2>
+            {config.accounts.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-secondary)]">
+                还没有账号，请在下方添加微软正版、离线或外置登录账号。
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {config.accounts.map((acc) => {
+                  const active = acc.id === config.activeAccountId;
+                  const badge =
+                    acc.kind === 'official'
+                      ? '微软正版'
+                      : acc.kind === 'yggdrasil'
+                        ? acc.yggdrasilServerName || '外置登录'
+                        : '离线账号';
+                  return (
+                    <div
+                      key={acc.id}
+                      className={`flex items-center justify-between rounded-xl border p-3.5 transition ${
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[var(--border-subtle)] hover:border-[var(--accent)]/60'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSwitch(acc.id)}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <div
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white"
+                          style={{ background: 'var(--accent)' }}
+                        >
+                          {acc.username.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold">{acc.username}</span>
+                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px]">
+                              {badge}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                            {acc.uuid}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="ml-2 flex items-center gap-1.5">
+                        {active && (
+                          <span className="flex items-center gap-1 rounded-lg bg-[var(--accent)]/20 px-2 py-1 text-[11px] font-semibold text-[var(--accent)]">
+                            <Check className="h-3 w-3" />
+                            当前
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`删除账号 ${acc.username}`}
+                          onClick={() => handleDelete(acc.id)}
+                          className="rounded-lg p-2 text-[var(--text-secondary)] transition hover:bg-rose-500/20 hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Add Account Panel */}
+          <section className="glass-card rounded-2xl p-5">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              添加新账号
+            </h2>
+            <div className="mb-4 flex flex-wrap gap-2">
           {(
             [
               ['official', '微软正版', Shield],
@@ -404,115 +518,8 @@ export function AccountsPage() {
           </div>
         )}
       </section>
-
-      {/* Active Account 3D Skin & Cape Preview */}
-      <section className="glass-card flex flex-wrap items-center gap-6 rounded-2xl p-5">
-        <SkinViewer3D account={activeAccount} width={180} height={235} showControls />
-        <div className="min-w-[200px] flex-1">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            当前角色 3D 皮肤预览
-          </div>
-          {activeAccount ? (
-            <div className="mt-2 flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xl font-bold">{activeAccount.username}</span>
-                <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
-                  {activeAccount.kind === 'official'
-                    ? '微软正版'
-                    : activeAccount.kind === 'yggdrasil'
-                      ? activeAccount.yggdrasilServerName || '外置登录'
-                      : '离线账号'}
-                </span>
-              </div>
-              <div className="font-mono text-xs text-[var(--text-secondary)]">
-                UUID: {activeAccount.uuid}
-              </div>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                支持鼠标拖拽旋转查看正反面与披风效果；正版及 Yggdrasil 皮肤站账号会自动拉取并本地缓存最新材质。
-              </p>
-            </div>
-          ) : (
-            <p className="mt-2 text-xs text-[var(--text-secondary)]">
-              添加并选中任意账号后，可在此实时预览 3D 皮肤与披风。
-            </p>
-          )}
         </div>
-      </section>
-
-      {/* Saved Accounts List */}
-      <section className="glass-card rounded-2xl p-5">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-          已保存的账号（{config.accounts.length}）
-        </h2>
-        {config.accounts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-secondary)]">
-            还没有账号，请在上方添加微软正版、离线或外置登录账号。
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {config.accounts.map((acc) => {
-              const active = acc.id === config.activeAccountId;
-              const badge =
-                acc.kind === 'official'
-                  ? '微软正版'
-                  : acc.kind === 'yggdrasil'
-                    ? acc.yggdrasilServerName || '外置登录'
-                    : '离线账号';
-              return (
-                <div
-                  key={acc.id}
-                  className={`flex items-center justify-between rounded-xl border p-3.5 transition ${
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                      : 'border-[var(--border-subtle)] hover:border-[var(--accent)]/60'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSwitch(acc.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                  >
-                    <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white"
-                      style={{ background: 'var(--accent)' }}
-                    >
-                      {acc.username.slice(0, 1).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-semibold">{acc.username}</span>
-                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px]">
-                          {badge}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
-                        {acc.uuid}
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="ml-2 flex items-center gap-1.5">
-                    {active && (
-                      <span className="flex items-center gap-1 rounded-lg bg-[var(--accent)]/20 px-2 py-1 text-[11px] font-semibold text-[var(--accent)]">
-                        <Check className="h-3 w-3" />
-                        当前
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      aria-label={`删除账号 ${acc.username}`}
-                      onClick={() => handleDelete(acc.id)}
-                      className="rounded-lg p-2 text-[var(--text-secondary)] transition hover:bg-rose-500/20 hover:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      </div>
     </div>
   );
 }

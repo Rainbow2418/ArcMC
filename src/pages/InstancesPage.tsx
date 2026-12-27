@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, formatError } from '../api/tauri';
+import { ActionMenu } from '../components/ActionMenu';
 import { InstanceContentPanel } from '../components/InstanceContentPanel';
 import { useAppStore } from '../store/appStore';
 import { formatLastPlayed, formatPlaytime } from '../utils/playtime';
@@ -345,7 +346,7 @@ export function InstancesPage() {
               onClick={() => setActiveTab('download')}
               className="btn-accent rounded-xl px-5 py-2.5 text-xs font-semibold"
             >
-              前往版本下载中心
+              前往下载中心
             </button>
           </div>
         </div>
@@ -437,43 +438,46 @@ export function InstancesPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => openExportDialog(v)}
-                    className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    导出整合包
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => api.openPathInExplorer(gameDir)}
                     className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                     游戏目录
                   </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const path = await api.createInstanceShortcut(v.id);
-                        pushToast('success', `已创建桌面快捷方式：${path}`);
-                      } catch (e) {
-                        pushToast('error', formatError(e));
-                      }
-                    }}
-                    className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    桌面快捷方式
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => requestDeleteVersion(v)}
-                    className="ml-auto flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-rose-500/20 hover:text-rose-400"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    删除
-                  </button>
+                  <div className="ml-auto">
+                    <ActionMenu
+                      triggerLabel={`更多操作 ${v.id}`}
+                      items={[
+                        {
+                          id: 'export',
+                          label: '导出整合包',
+                          icon: Upload,
+                          onSelect: () => openExportDialog(v),
+                        },
+                        {
+                          id: 'shortcut',
+                          label: '桌面快捷方式',
+                          icon: ExternalLink,
+                          onSelect: async () => {
+                            try {
+                              const path = await api.createInstanceShortcut(v.id);
+                              pushToast('success', `已创建桌面快捷方式：${path}`);
+                            } catch (e) {
+                              pushToast('error', formatError(e));
+                            }
+                          },
+                        },
+                        {
+                          id: 'delete',
+                          label: '删除',
+                          icon: Trash2,
+                          danger: true,
+                          dividerBefore: true,
+                          onSelect: () => requestDeleteVersion(v),
+                        },
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
             );
