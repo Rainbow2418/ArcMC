@@ -2,6 +2,7 @@ use crate::auth::microsoft::{
     login_with_auth_code_pkce, poll_device_code_and_login, start_device_code, DeviceCodePrompt,
 };
 use crate::auth::offline::create_offline_account;
+use crate::auth::skin::{resolve_account_skin, AccountSkinProfile};
 use crate::auth::yggdrasil::{
     authenticate, bind_profile, discover_api_root, format_uuid_hyphenated, YggdrasilAuthResult,
     YggdrasilDiscovery, YggdrasilProfile,
@@ -258,4 +259,34 @@ pub fn delete_account(
     }
     cfg_mgr.save(cfg.clone())?;
     Ok(cfg)
+}
+
+#[tauri::command]
+pub async fn fetch_account_skin(
+    state: State<'_, AppState>,
+    account_id: String,
+    force_refresh: Option<bool>,
+) -> Result<AccountSkinProfile, LauncherError> {
+    let (account, cache_dir) = {
+        let cfg_mgr = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        let cfg = cfg_mgr.get();
+        let acc = cfg
+            .accounts
+            .into_iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| LauncherError::InvalidInput("目标账号不存在".into()))?;
+        let dir = cfg_mgr.app_data_dir().join("cache").join("skins");
+        (acc, dir)
+    };
+
+    resolve_account_skin(
+        &state.client,
+        &cache_dir,
+        &account,
+        force_refresh.unwrap_or(false),
+    )
+    .await
 }

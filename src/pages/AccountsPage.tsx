@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { api, formatError } from '../api/tauri';
+import { SkinViewer3D } from '../components/SkinViewer3D';
 import { useAppStore } from '../store/appStore';
 import type {
   DeviceCodePrompt,
@@ -45,6 +46,7 @@ export function AccountsPage() {
   const [yggEmail, setYggEmail] = useState('');
   const [yggPass, setYggPass] = useState('');
   const [yggPendingAuth, setYggPendingAuth] = useState<YggdrasilAuthResult | null>(null);
+  const activeAccount = config.accounts.find((a) => a.id === config.activeAccountId) ?? null;
 
   const handleAddOffline = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -401,6 +403,40 @@ export function AccountsPage() {
             )}
           </div>
         )}
+      </section>
+
+      {/* Active Account 3D Skin & Cape Preview */}
+      <section className="glass-card flex flex-wrap items-center gap-6 rounded-2xl p-5">
+        <SkinViewer3D account={activeAccount} width={180} height={235} showControls />
+        <div className="min-w-[200px] flex-1">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            当前角色 3D 皮肤预览
+          </div>
+          {activeAccount ? (
+            <div className="mt-2 flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xl font-bold">{activeAccount.username}</span>
+                <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                  {activeAccount.kind === 'official'
+                    ? '微软正版'
+                    : activeAccount.kind === 'yggdrasil'
+                      ? activeAccount.yggdrasilServerName || '外置登录'
+                      : '离线账号'}
+                </span>
+              </div>
+              <div className="font-mono text-xs text-[var(--text-secondary)]">
+                UUID: {activeAccount.uuid}
+              </div>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                支持鼠标拖拽旋转查看正反面与披风效果；正版及 Yggdrasil 皮肤站账号会自动拉取并本地缓存最新材质。
+              </p>
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-[var(--text-secondary)]">
+              添加并选中任意账号后，可在此实时预览 3D 皮肤与披风。
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Saved Accounts List */}

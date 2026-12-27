@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl as openerOpenUrl } from '@tauri-apps/plugin-opener';
 import type {
+  AccountSkinProfile,
   AppConfig,
   ContentKind,
   ContentUpdateCandidate,
@@ -92,6 +93,8 @@ export const api = {
   loginMicrosoftAuthCode: () => invoke<AppConfig>('login_microsoft_auth_code'),
   setActiveAccount: (accountId: string) => invoke<AppConfig>('set_active_account', { accountId }),
   deleteAccount: (accountId: string) => invoke<AppConfig>('delete_account', { accountId }),
+  fetchAccountSkin: (accountId: string, forceRefresh?: boolean) =>
+    invoke<AccountSkinProfile>('fetch_account_skin', { accountId, forceRefresh }),
 
   scanJavas: () => invoke<JavaInstallation[]>('scan_javas'),
   probeJavaPath: (path: string) => invoke<JavaInstallation>('probe_java_path', { path }),

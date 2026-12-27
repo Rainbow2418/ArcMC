@@ -17,6 +17,7 @@ import {
 import { useEffect, useState } from 'react';
 import { api, isTauriRuntime } from '../api/tauri';
 import { SavedServersCard } from '../components/SavedServersCard';
+import { SkinViewer3D } from '../components/SkinViewer3D';
 import { useAppStore } from '../store/appStore';
 import type { JavaMatchResult } from '../types/launcher';
 import { formatLastPlayed, formatPlaytime } from '../utils/playtime';
@@ -95,32 +96,40 @@ export function HomePage() {
           style={{ background: 'var(--accent)' }}
         />
         <div className="relative z-10 flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-3xl font-extrabold tracking-tight">
-                {selectedVersion ? selectedVersion.id : 'Minecraft 启动台'}
-              </h1>
-              {selectedVersion && (
-                <span className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold uppercase text-[var(--accent)]">
-                  {selectedVersion.loaderKind}
-                </span>
+          <div className="flex items-center justify-between gap-5">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-3xl font-extrabold tracking-tight">
+                  {selectedVersion ? selectedVersion.id : 'Minecraft 启动台'}
+                </h1>
+                {selectedVersion && (
+                  <span className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold uppercase text-[var(--accent)]">
+                    {selectedVersion.loaderKind}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-[var(--text-secondary)]">
+                {selectedVersion
+                  ? `MC ${selectedVersion.mcVersion} · 需 Java ${selectedVersion.requiredJavaMajor} · ${
+                      effectiveIsolation ? '独立隔离目录' : '共享游戏目录'
+                    }`
+                  : '尚未安装本地版本，可在「版本下载」获取或前往「版本管理」导入整合包。'}
+              </p>
+              {selectedStats && (selectedStats.launchCount > 0 || selectedStats.totalPlaySeconds > 0) && (
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-white/5 px-2 py-0.5">
+                    <Clock className="h-3 w-3 text-[var(--accent)]" />
+                    累计游玩 {formatPlaytime(selectedStats.totalPlaySeconds)}
+                  </span>
+                  <span>最近游玩 {formatLastPlayed(selectedStats.lastPlayedAt)}</span>
+                  <span>· 启动 {selectedStats.launchCount} 次</span>
+                </div>
               )}
             </div>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {selectedVersion
-                ? `MC ${selectedVersion.mcVersion} · 需 Java ${selectedVersion.requiredJavaMajor} · ${
-                    effectiveIsolation ? '独立隔离目录' : '共享游戏目录'
-                  }`
-                : '尚未安装本地版本，可在「版本下载」获取或前往「版本管理」导入整合包。'}
-            </p>
-            {selectedStats && (selectedStats.launchCount > 0 || selectedStats.totalPlaySeconds > 0) && (
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-                <span className="inline-flex items-center gap-1 rounded-md bg-white/5 px-2 py-0.5">
-                  <Clock className="h-3 w-3 text-[var(--accent)]" />
-                  累计游玩 {formatPlaytime(selectedStats.totalPlaySeconds)}
-                </span>
-                <span>最近游玩 {formatLastPlayed(selectedStats.lastPlayedAt)}</span>
-                <span>· 启动 {selectedStats.launchCount} 次</span>
+
+            {activeAccount && (
+              <div className="hidden shrink-0 items-center justify-center md:flex">
+                <SkinViewer3D account={activeAccount} width={128} height={164} compact />
               </div>
             )}
           </div>

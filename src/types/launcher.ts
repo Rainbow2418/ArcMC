@@ -10,6 +10,15 @@ export interface AccountMeta {
   yggdrasilServerName?: string | null;
 }
 
+export interface AccountSkinProfile {
+  accountId: string;
+  skinDataUrl?: string | null;
+  capeDataUrl?: string | null;
+  slim: boolean;
+  source: 'official' | 'yggdrasil' | 'default' | string;
+  fetchedAt: number;
+}
+
 export type MicrosoftOAuthMode = 'deviceCode' | 'authCodePkce';
 
 export interface MicrosoftSettings {

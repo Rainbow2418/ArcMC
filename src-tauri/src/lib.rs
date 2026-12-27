@@ -71,6 +71,7 @@ pub fn run() {
             commands::auth::login_microsoft_auth_code,
             commands::auth::set_active_account,
             commands::auth::delete_account,
+            commands::auth::fetch_account_skin,
             commands::java::scan_javas,
             commands::java::probe_java_path,
             commands::java::match_java_for_version,
