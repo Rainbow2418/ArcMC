@@ -61,6 +61,8 @@ pub fn run() {
             commands::content::install_remote_content,
             commands::content::check_content_updates,
             commands::content::apply_content_update,
+            commands::content::get_zh_dict_status,
+            commands::content::refresh_zh_dict,
             commands::modpack::inspect_modpack,
             commands::modpack::import_modpack,
             commands::modpack::export_modpack,

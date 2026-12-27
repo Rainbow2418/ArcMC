@@ -33,6 +33,7 @@ import type {
   YggdrasilAuthResult,
   YggdrasilDiscovery,
   YggdrasilProfile,
+  ZhDictStatus,
 } from '../types/launcher';
 
 export function isTauriRuntime(): boolean {
@@ -157,6 +158,8 @@ export const api = {
     kind: ContentKind;
     candidate: ContentUpdateCandidate;
   }) => invoke<string>('apply_content_update', params),
+  getZhDictStatus: () => invoke<ZhDictStatus>('get_zh_dict_status'),
+  refreshZhDict: () => invoke<ZhDictStatus>('refresh_zh_dict'),
 
   inspectModpack: (archivePath: string) =>
     invoke<ModpackPreview>('inspect_modpack', { archivePath }),

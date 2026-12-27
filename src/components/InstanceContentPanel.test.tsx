@@ -9,6 +9,8 @@ const mockListRemoteVersions = vi.fn();
 const mockInstallRemote = vi.fn();
 const mockCheckUpdates = vi.fn();
 const mockApplyUpdate = vi.fn();
+const mockGetZhDictStatus = vi.fn();
+const mockRefreshZhDict = vi.fn();
 
 vi.mock('../api/tauri', () => ({
   api: {
@@ -22,6 +24,8 @@ vi.mock('../api/tauri', () => ({
     installRemoteContent: (...args: unknown[]) => mockInstallRemote(...args),
     checkContentUpdates: (...args: unknown[]) => mockCheckUpdates(...args),
     applyContentUpdate: (...args: unknown[]) => mockApplyUpdate(...args),
+    getZhDictStatus: (...args: unknown[]) => mockGetZhDictStatus(...args),
+    refreshZhDict: (...args: unknown[]) => mockRefreshZhDict(...args),
     hasCurseforgeApiKey: vi.fn().mockResolvedValue(false),
     openPathInExplorer: vi.fn(),
   },
@@ -41,10 +45,23 @@ vi.mock('../store/appStore', () => ({
 
 describe('InstanceContentPanel', () => {
   it('toggles local mods, searches/installs from Modrinth, and applies updates', async () => {
+    mockGetZhDictStatus.mockResolvedValue({
+      entryCount: 32000,
+      source: 'community',
+      updatedAt: 1798360000,
+      syncing: false,
+    });
+    mockRefreshZhDict.mockResolvedValue({
+      entryCount: 32100,
+      source: 'community',
+      updatedAt: 1798360100,
+      syncing: false,
+    });
     mockListLocal.mockResolvedValue([
       {
         fileName: 'sodium-0.6.5.jar',
         displayName: 'Sodium',
+        zhTitle: '钠',
         version: '0.6.5',
         modId: 'sodium',
         description: 'Fast renderer',
@@ -58,6 +75,7 @@ describe('InstanceContentPanel', () => {
     mockToggle.mockResolvedValue({
       fileName: 'sodium-0.6.5.jar.disabled',
       displayName: 'Sodium',
+      zhTitle: '钠',
       version: '0.6.5',
       modId: 'sodium',
       description: 'Fast renderer',
@@ -73,6 +91,7 @@ describe('InstanceContentPanel', () => {
         projectId: 'lithium-id',
         slug: 'lithium',
         title: 'Lithium',
+        zhTitle: '锂',
         description: 'Game logic optimizer',
         iconUrl: null,
         author: 'jellysquid3',
@@ -130,7 +149,9 @@ describe('InstanceContentPanel', () => {
       />,
     );
 
-    expect(await screen.findByText('Sodium')).toBeInTheDocument();
+    expect(await screen.findByText('钠')).toBeInTheDocument();
+    expect(screen.getByText('Sodium')).toBeInTheDocument();
+    expect(await screen.findByText(/中文词库 32,000 条/)).toBeInTheDocument();
 
     // Check updates and apply update
     fireEvent.click(screen.getByRole('button', { name: /检查更新/i }));
@@ -168,11 +189,12 @@ describe('InstanceContentPanel', () => {
       );
     });
 
-    // Search & install from Modrinth
-    const searchInput = screen.getByPlaceholderText(/搜索 Modrinth/i);
-    fireEvent.change(searchInput, { target: { value: 'lithium' } });
+    // Search & install from Modrinth (including Chinese query)
+    const searchInput = screen.getByPlaceholderText(/支持中文\/英文搜索 Modrinth/i);
+    fireEvent.change(searchInput, { target: { value: '锂' } });
     fireEvent.click(screen.getByRole('button', { name: /^搜索$/i }));
-    expect(await screen.findByText('Lithium')).toBeInTheDocument();
+    expect(await screen.findByText('锂')).toBeInTheDocument();
+    expect(screen.getByText('Lithium')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /一键安装/i }));
     await waitFor(() => {

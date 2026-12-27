@@ -170,6 +170,7 @@ pub async fn search_curseforge_with_base(
             project_id: m.id.to_string(),
             slug: m.slug,
             title: m.name,
+            zh_title: None,
             description: m.summary,
             icon_url: m.logo.and_then(|l| l.thumbnail_url),
             author: m

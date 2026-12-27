@@ -6,6 +6,7 @@ import {
   Flame,
   FolderOpen,
   FolderPlus,
+  Languages,
   Loader2,
   Package,
   RefreshCw,
@@ -26,6 +27,7 @@ import type {
   RemoteContentSource,
   RemoteContentVersion,
   RemoteSortBy,
+  ZhDictStatus,
 } from '../types/launcher';
 
 interface Props {
@@ -68,6 +70,8 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
   const [expandedProject, setExpandedProject] = useState<string | null>(null);
   const [versionsMap, setVersionsMap] = useState<Record<string, RemoteContentVersion[]>>({});
   const [loadingVersionsId, setLoadingVersionsId] = useState<string | null>(null);
+  const [zhDictStatus, setZhDictStatus] = useState<ZhDictStatus | null>(null);
+  const [refreshingDict, setRefreshingDict] = useState(false);
   const searchSeqRef = useRef(0);
   const PAGE_SIZE = 20;
 
@@ -179,12 +183,60 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!isTauriRuntime() || typeof api.getZhDictStatus !== 'function') return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
+
+    const pollStatus = async (wasBuiltin: boolean) => {
+      try {
+        const st = await api.getZhDictStatus();
+        if (cancelled) return;
+        setZhDictStatus(st);
+        if (wasBuiltin && st.source === 'community') {
+          runRemoteSearch({ offset: 0, append: false });
+          refreshLocal();
+          return;
+        }
+        if (st.syncing && attempts < 10) {
+          attempts += 1;
+          timer = setTimeout(() => pollStatus(st.source !== 'community'), 2000);
+        }
+      } catch {
+        // Ignore dictionary status errors in preview/test environments
+      }
+    };
+
+    pollStatus(false);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleRefreshZhDict = async () => {
+    setRefreshingDict(true);
+    try {
+      const st = await api.refreshZhDict();
+      setZhDictStatus(st);
+      pushToast('success', `中文 Mod 词库已更新（共 ${st.entryCount.toLocaleString()} 条）`);
+      await Promise.all([runRemoteSearch({ offset: 0, append: false }), refreshLocal()]);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    } finally {
+      setRefreshingDict(false);
+    }
+  };
+
   const filteredLocal = useMemo(() => {
     const q = localFilter.trim().toLowerCase();
     if (!q) return localItems;
     return localItems.filter(
       (item) =>
         item.displayName.toLowerCase().includes(q) ||
+        (item.zhTitle ?? '').toLowerCase().includes(q) ||
         item.fileName.toLowerCase().includes(q) ||
         (item.modId ?? '').toLowerCase().includes(q),
     );
@@ -462,7 +514,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
 
           <input
             type="search"
-            placeholder="筛选本地文件名或 Mod ID..."
+            placeholder="筛选本地中文名、英文名或 Mod ID..."
             value={localFilter}
             onChange={(e) => setLocalFilter(e.target.value)}
             className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
@@ -487,7 +539,14 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold">{item.displayName}</span>
+                        <span className="truncate text-xs font-semibold">
+                          {item.zhTitle || item.displayName}
+                        </span>
+                        {item.zhTitle && (
+                          <span className="truncate text-[10px] text-[var(--text-secondary)]">
+                            {item.displayName}
+                          </span>
+                        )}
                         {item.version && (
                           <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">
                             {item.version}
@@ -597,8 +656,8 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
               type="search"
               placeholder={
                 source === 'modrinth'
-                  ? `搜索 Modrinth ${currentTabMeta.label}（例如 Sodium / Iris / JEI）...`
-                  : `搜索 CurseForge ${currentTabMeta.label}...`
+                  ? `支持中文/英文搜索 Modrinth ${currentTabMeta.label}（如 机械动力、钠、小地图、光影）...`
+                  : `支持中文/英文搜索 CurseForge ${currentTabMeta.label}（如 暮色森林、农夫乐事）...`
               }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -622,26 +681,51 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
             </button>
           </div>
 
-          {/* Ranking / Sort Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {sortOptions.map(({ id, label, icon: Icon }) => {
-              const active = sortBy === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setSortBy(id)}
-                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                    active
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]/40'
-                      : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <Icon className="h-3 w-3" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+          {/* Ranking / Sort Pills + Chinese Dictionary Status */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {sortOptions.map(({ id, label, icon: Icon }) => {
+                const active = sortBy === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setSortBy(id)}
+                    className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]/40'
+                        : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRefreshZhDict}
+              disabled={refreshingDict || zhDictStatus?.syncing}
+              title="从开源社区同步最新中文 Mod 译名库"
+              className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-60"
+            >
+              <Languages className="h-3 w-3 text-[var(--accent)]" />
+              {refreshingDict || zhDictStatus?.syncing ? (
+                <span>同步词库中...</span>
+              ) : zhDictStatus ? (
+                <span>
+                  {zhDictStatus.source === 'community' ? '中文词库' : '内置词库'}{' '}
+                  {zhDictStatus.entryCount.toLocaleString()} 条
+                </span>
+              ) : (
+                <span>中文搜索已就绪</span>
+              )}
+              <RefreshCw
+                className={`h-2.5 w-2.5 ${refreshingDict || zhDictStatus?.syncing ? 'animate-spin' : ''}`}
+              />
+            </button>
           </div>
 
           <div className="scroller flex max-h-[450px] flex-col gap-2 overflow-y-auto pr-1">
@@ -692,9 +776,17 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                                   #{idx + 1}
                                 </span>
                               )}
-                              <span className="truncate text-xs font-bold">{hit.title}</span>
+                              <span className="truncate text-xs font-bold">
+                                {hit.zhTitle || hit.title}
+                              </span>
+                              {hit.zhTitle && (
+                                <span className="truncate text-[10px] text-[var(--text-secondary)]">
+                                  {hit.title}
+                                </span>
+                              )}
                               <span className="text-[10px] text-[var(--text-secondary)]">
-                                by {hit.author || 'Unknown'} · {hit.downloads.toLocaleString()} 次下载
+                                {hit.author ? `by ${hit.author} · ` : ''}
+                                {hit.downloads.toLocaleString()} 次下载
                               </span>
                             </div>
                             <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">

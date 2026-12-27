@@ -1,6 +1,7 @@
 pub mod curseforge;
 pub mod local;
 pub mod modrinth;
+pub mod zh_dict;
 
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +57,8 @@ impl ContentKind {
 pub struct LocalContentItem {
     pub file_name: String,
     pub display_name: String,
+    #[serde(default)]
+    pub zh_title: Option<String>,
     pub version: Option<String>,
     pub mod_id: Option<String>,
     pub description: Option<String>,
@@ -113,6 +116,8 @@ pub struct RemoteContentHit {
     pub project_id: String,
     pub slug: String,
     pub title: String,
+    #[serde(default)]
+    pub zh_title: Option<String>,
     pub description: String,
     pub icon_url: Option<String>,
     pub author: String,
@@ -157,4 +162,13 @@ pub struct InstallContentResult {
     pub installed_file_name: String,
     pub installed_dependencies: Vec<String>,
     pub replaced_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ZhDictStatus {
+    pub entry_count: usize,
+    pub source: String,
+    pub updated_at: Option<i64>,
+    pub syncing: bool,
 }

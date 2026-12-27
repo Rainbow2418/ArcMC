@@ -197,6 +197,7 @@ fn inspect_single_item(path: &Path, kind: ContentKind) -> Result<LocalContentIte
             .display_name
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(fallback_name),
+        zh_title: None,
         version: extracted.version,
         mod_id: extracted.mod_id,
         description: extracted.description,

@@ -10,10 +10,11 @@ pub mod versions;
 use crate::config::models::default_app_data_dir;
 use crate::config::secrets::SecretStore;
 use crate::config::ConfigManager;
+use crate::content::zh_dict::ZhDictManager;
 use crate::error::LauncherError;
 use crate::minecraft::launch::ProcessManager;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -24,6 +25,7 @@ pub struct AppState {
     pub downloads: Mutex<HashMap<String, CancellationToken>>,
     pub processes: ProcessManager,
     pub yggdrasil_prefetched: Mutex<HashMap<String, String>>,
+    pub zh_dict: Arc<ZhDictManager>,
 }
 
 impl AppState {
@@ -32,6 +34,9 @@ impl AppState {
         std::fs::create_dir_all(&data_dir)?;
         let config = ConfigManager::load(data_dir.clone())?;
         let secrets = SecretStore::load(data_dir.join("secrets.bin"))?;
+        let zh_dict = Arc::new(ZhDictManager::load_initial(
+            data_dir.join("cache").join("mod_dict_zh.csv"),
+        ));
         let client = reqwest::Client::builder()
             .user_agent("MCLauncher/0.1.0 (Tauri)")
             .connect_timeout(Duration::from_secs(15))
@@ -45,6 +50,7 @@ impl AppState {
             downloads: Mutex::new(HashMap::new()),
             processes: ProcessManager::new(),
             yggdrasil_prefetched: Mutex::new(HashMap::new()),
+            zh_dict,
         })
     }
 }

@@ -246,6 +246,7 @@ export type ContentKind = 'mod' | 'shader' | 'resourcePack';
 export interface LocalContentItem {
   fileName: string;
   displayName: string;
+  zhTitle?: string | null;
   version?: string | null;
   modId?: string | null;
   description?: string | null;
@@ -265,6 +266,7 @@ export interface RemoteContentHit {
   projectId: string;
   slug: string;
   title: string;
+  zhTitle?: string | null;
   description: string;
   iconUrl?: string | null;
   author: string;
@@ -303,6 +305,13 @@ export interface InstallContentResult {
   installedFileName: string;
   installedDependencies: string[];
   replacedFiles: string[];
+}
+
+export interface ZhDictStatus {
+  entryCount: number;
+  source: 'community' | 'builtin' | string;
+  updatedAt?: number | null;
+  syncing: boolean;
 }
 
 export type ModpackFormat = 'mrpack' | 'curseforgeZip';

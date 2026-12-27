@@ -8,17 +8,19 @@ use crate::content::local::{
     validate_single_filename,
 };
 use crate::content::modrinth::{
-    check_modrinth_updates, list_modrinth_versions, resolve_modrinth_install_targets,
-    search_modrinth,
+    check_modrinth_updates, fetch_modrinth_projects_by_slugs, list_modrinth_versions,
+    resolve_modrinth_install_targets, search_modrinth,
 };
+use crate::content::zh_dict::contains_cjk;
 use crate::content::{
     ContentKind, ContentUpdateCandidate, InstallContentResult, LocalContentItem, RemoteContentHit,
-    RemoteContentSource, RemoteContentVersion, RemoteSortBy,
+    RemoteContentSource, RemoteContentVersion, RemoteSortBy, ZhDictStatus,
 };
 use crate::download::DownloadPool;
 use crate::error::LauncherError;
 use crate::minecraft::installer::validate_version_id;
 use crate::minecraft::launch::resolve_game_dir;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use tauri::State;
 use tokio_util::sync::CancellationToken;
@@ -67,10 +69,15 @@ pub async fn list_local_content(
     version_id: String,
     kind: ContentKind,
 ) -> Result<Vec<LocalContentItem>, LauncherError> {
+    state
+        .zh_dict
+        .maybe_spawn_background_sync(state.client.clone());
     let game_dir = resolve_instance_game_dir(&state, &version_id)?;
-    tokio::task::spawn_blocking(move || local_list(&game_dir, kind))
+    let mut items = tokio::task::spawn_blocking(move || local_list(&game_dir, kind))
         .await
-        .map_err(|e| LauncherError::Internal(e.to_string()))?
+        .map_err(|e| LauncherError::Internal(e.to_string()))??;
+    state.zh_dict.snapshot().annotate_local_items(&mut items);
+    Ok(items)
 }
 
 #[tauri::command]
@@ -82,9 +89,15 @@ pub async fn toggle_local_content(
     enabled: bool,
 ) -> Result<LocalContentItem, LauncherError> {
     let game_dir = resolve_instance_game_dir(&state, &version_id)?;
-    tokio::task::spawn_blocking(move || local_toggle(&game_dir, kind, &file_name, enabled))
-        .await
-        .map_err(|e| LauncherError::Internal(e.to_string()))?
+    let mut item =
+        tokio::task::spawn_blocking(move || local_toggle(&game_dir, kind, &file_name, enabled))
+            .await
+            .map_err(|e| LauncherError::Internal(e.to_string()))??;
+    state
+        .zh_dict
+        .snapshot()
+        .annotate_local_items(std::slice::from_mut(&mut item));
+    Ok(item)
 }
 
 #[tauri::command]
@@ -114,6 +127,78 @@ pub async fn import_local_content_files(
         .map_err(|e| LauncherError::Internal(e.to_string()))?
 }
 
+fn merge_chinese_hits(
+    direct_hits: Vec<RemoteContentHit>,
+    fallback_hits: Vec<RemoteContentHit>,
+    pinned_slugs: &[String],
+    limit: usize,
+) -> Vec<RemoteContentHit> {
+    let author_by_id: HashMap<String, String> = fallback_hits
+        .iter()
+        .filter(|h| !h.author.trim().is_empty())
+        .map(|h| (h.project_id.clone(), h.author.clone()))
+        .collect();
+
+    let mut merged: Vec<RemoteContentHit> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    for mut hit in direct_hits {
+        if hit.author.trim().is_empty() {
+            if let Some(a) = author_by_id.get(&hit.project_id) {
+                hit.author = a.clone();
+            }
+        }
+        if seen.insert(hit.project_id.clone()) {
+            merged.push(hit);
+        }
+    }
+
+    if !pinned_slugs.is_empty() {
+        let rank_map: HashMap<String, usize> = pinned_slugs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.to_ascii_lowercase(), i))
+            .collect();
+        let mut pinned: Vec<(usize, RemoteContentHit)> = Vec::new();
+        let mut rest: Vec<RemoteContentHit> = Vec::new();
+        for hit in fallback_hits {
+            if !seen.insert(hit.project_id.clone()) {
+                continue;
+            }
+            if let Some(&rank) = rank_map.get(&hit.slug.to_ascii_lowercase()) {
+                pinned.push((rank, hit));
+            } else {
+                rest.push(hit);
+            }
+        }
+        pinned.sort_by_key(|(rank, _)| *rank);
+        merged.extend(pinned.into_iter().map(|(_, h)| h));
+        merged.extend(rest);
+    } else {
+        for hit in fallback_hits {
+            if seen.insert(hit.project_id.clone()) {
+                merged.push(hit);
+            }
+        }
+    }
+
+    merged.truncate(limit.clamp(1, 50));
+    merged
+}
+
+#[tauri::command]
+pub async fn get_zh_dict_status(state: State<'_, AppState>) -> Result<ZhDictStatus, LauncherError> {
+    state
+        .zh_dict
+        .maybe_spawn_background_sync(state.client.clone());
+    Ok(state.zh_dict.status())
+}
+
+#[tauri::command]
+pub async fn refresh_zh_dict(state: State<'_, AppState>) -> Result<ZhDictStatus, LauncherError> {
+    state.zh_dict.refresh_from_remote(&state.client).await
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn search_remote_content(
@@ -127,44 +212,177 @@ pub async fn search_remote_content(
     offset: Option<usize>,
     limit: Option<usize>,
 ) -> Result<Vec<RemoteContentHit>, LauncherError> {
+    state
+        .zh_dict
+        .maybe_spawn_background_sync(state.client.clone());
+
     let sort_by = sort_by.unwrap_or(RemoteSortBy::Downloads);
     let offset = offset.unwrap_or(0);
     let limit = limit.unwrap_or(20);
-    match source {
-        RemoteContentSource::Modrinth => {
-            search_modrinth(
-                &state.client,
-                &query,
-                kind,
-                &mc_version,
-                loader.as_deref(),
-                sort_by,
-                offset,
-                limit,
-            )
-            .await
-        }
-        RemoteContentSource::Curseforge => {
-            let api_key = read_curseforge_key(&state)?.ok_or_else(|| {
-                LauncherError::InvalidInput(
-                    "尚未配置 CurseForge API Key，请前往「全局设置」填写后再搜索 CurseForge"
-                        .into(),
+    let dict = state.zh_dict.snapshot();
+
+    let mut hits = if !contains_cjk(&query) {
+        match source {
+            RemoteContentSource::Modrinth => {
+                search_modrinth(
+                    &state.client,
+                    &query,
+                    kind,
+                    &mc_version,
+                    loader.as_deref(),
+                    sort_by,
+                    offset,
+                    limit,
                 )
-            })?;
-            search_curseforge(
-                &state.client,
-                &api_key,
-                &query,
-                kind,
-                &mc_version,
-                loader.as_deref(),
-                sort_by,
-                offset,
-                limit,
-            )
-            .await
+                .await?
+            }
+            RemoteContentSource::Curseforge => {
+                let api_key = read_curseforge_key(&state)?.ok_or_else(|| {
+                    LauncherError::InvalidInput(
+                        "尚未配置 CurseForge API Key，请前往「全局设置」填写后再搜索 CurseForge"
+                            .into(),
+                    )
+                })?;
+                search_curseforge(
+                    &state.client,
+                    &api_key,
+                    &query,
+                    kind,
+                    &mc_version,
+                    loader.as_deref(),
+                    sort_by,
+                    offset,
+                    limit,
+                )
+                .await?
+            }
         }
-    }
+    } else {
+        let plan = dict.plan_chinese_query(&query, source);
+        let effective_queries: Vec<String> = if plan.fallback_queries.is_empty() {
+            vec![query.clone()]
+        } else {
+            plan.fallback_queries.clone()
+        };
+
+        match source {
+            RemoteContentSource::Modrinth => {
+                if offset == 0 {
+                    let direct_hits = if !plan.direct_slugs.is_empty() {
+                        fetch_modrinth_projects_by_slugs(
+                            &state.client,
+                            &plan.direct_slugs,
+                            kind,
+                            &mc_version,
+                            loader.as_deref(),
+                        )
+                        .await
+                        .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+
+                    let mut fallback_hits = Vec::new();
+                    let mut last_err: Option<LauncherError> = None;
+                    for fq in &effective_queries {
+                        match search_modrinth(
+                            &state.client,
+                            fq,
+                            kind,
+                            &mc_version,
+                            loader.as_deref(),
+                            sort_by,
+                            0,
+                            limit,
+                        )
+                        .await
+                        {
+                            Ok(part) => fallback_hits.extend(part),
+                            Err(e) => last_err = Some(e),
+                        }
+                    }
+                    if direct_hits.is_empty() && fallback_hits.is_empty() {
+                        if let Some(e) = last_err {
+                            return Err(e);
+                        }
+                    }
+                    merge_chinese_hits(direct_hits, fallback_hits, &plan.direct_slugs, limit)
+                } else {
+                    let primary_q = effective_queries
+                        .first()
+                        .map(String::as_str)
+                        .unwrap_or(query.as_str());
+                    search_modrinth(
+                        &state.client,
+                        primary_q,
+                        kind,
+                        &mc_version,
+                        loader.as_deref(),
+                        sort_by,
+                        offset,
+                        limit,
+                    )
+                    .await?
+                }
+            }
+            RemoteContentSource::Curseforge => {
+                let api_key = read_curseforge_key(&state)?.ok_or_else(|| {
+                    LauncherError::InvalidInput(
+                        "尚未配置 CurseForge API Key，请前往「全局设置」填写后再搜索 CurseForge"
+                            .into(),
+                    )
+                })?;
+                if offset == 0 {
+                    let mut fallback_hits = Vec::new();
+                    let mut last_err: Option<LauncherError> = None;
+                    for fq in &effective_queries {
+                        match search_curseforge(
+                            &state.client,
+                            &api_key,
+                            fq,
+                            kind,
+                            &mc_version,
+                            loader.as_deref(),
+                            sort_by,
+                            0,
+                            limit,
+                        )
+                        .await
+                        {
+                            Ok(part) => fallback_hits.extend(part),
+                            Err(e) => last_err = Some(e),
+                        }
+                    }
+                    if fallback_hits.is_empty() {
+                        if let Some(e) = last_err {
+                            return Err(e);
+                        }
+                    }
+                    merge_chinese_hits(Vec::new(), fallback_hits, &plan.direct_slugs, limit)
+                } else {
+                    let primary_q = effective_queries
+                        .first()
+                        .map(String::as_str)
+                        .unwrap_or(query.as_str());
+                    search_curseforge(
+                        &state.client,
+                        &api_key,
+                        primary_q,
+                        kind,
+                        &mc_version,
+                        loader.as_deref(),
+                        sort_by,
+                        offset,
+                        limit,
+                    )
+                    .await?
+                }
+            }
+        }
+    };
+
+    dict.annotate_remote_hits(&mut hits);
+    Ok(hits)
 }
 
 #[tauri::command]
@@ -390,4 +608,43 @@ pub async fn apply_content_update(
     }
 
     Ok(final_name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_hit(id: &str, slug: &str, author: &str) -> RemoteContentHit {
+        RemoteContentHit {
+            source: RemoteContentSource::Modrinth,
+            project_id: id.into(),
+            slug: slug.into(),
+            title: slug.into(),
+            zh_title: None,
+            description: String::new(),
+            icon_url: None,
+            author: author.into(),
+            downloads: 100,
+            categories: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn merge_chinese_hits_pins_direct_and_backfills_author() {
+        let direct = vec![mk_hit("P1", "create", "")];
+        let fallback = vec![
+            mk_hit("P2", "create-addon", "addon_dev"),
+            mk_hit("P1", "create", "simibubi"),
+            mk_hit("P3", "create-fabric", "fabric_dev"),
+        ];
+        let merged = merge_chinese_hits(
+            direct,
+            fallback,
+            &["create".into(), "create-fabric".into()],
+            20,
+        );
+        let ids: Vec<&str> = merged.iter().map(|h| h.project_id.as_str()).collect();
+        assert_eq!(ids, vec!["P1", "P3", "P2"]);
+        assert_eq!(merged[0].author, "simibubi");
+    }
 }

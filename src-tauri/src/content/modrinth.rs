@@ -190,6 +190,7 @@ pub async fn search_modrinth_with_base(
             project_id: h.project_id,
             slug: h.slug,
             title: h.title,
+            zh_title: None,
             description: h.description,
             icon_url: h.icon_url,
             author: h.author,
@@ -197,6 +198,127 @@ pub async fn search_modrinth_with_base(
             categories: h.categories,
         })
         .collect())
+}
+
+#[derive(Debug, Deserialize)]
+struct ModrinthProjectBatchDto {
+    id: String,
+    slug: String,
+    #[serde(default)]
+    project_type: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    icon_url: Option<String>,
+    #[serde(default)]
+    downloads: u64,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+}
+
+pub async fn fetch_modrinth_projects_by_slugs(
+    client: &reqwest::Client,
+    slugs: &[String],
+    kind: ContentKind,
+    mc_version: &str,
+    loader: Option<&str>,
+) -> Result<Vec<RemoteContentHit>, LauncherError> {
+    fetch_modrinth_projects_by_slugs_with_base(
+        client,
+        MODRINTH_API_BASE,
+        slugs,
+        kind,
+        mc_version,
+        loader,
+    )
+    .await
+}
+
+pub async fn fetch_modrinth_projects_by_slugs_with_base(
+    client: &reqwest::Client,
+    base_url: &str,
+    slugs: &[String],
+    kind: ContentKind,
+    mc_version: &str,
+    loader: Option<&str>,
+) -> Result<Vec<RemoteContentHit>, LauncherError> {
+    if slugs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let slice = &slugs[..slugs.len().min(15)];
+    let ids_json = serde_json::to_string(slice)?;
+    let url = format!("{}/projects", base_url.trim_end_matches('/'));
+    let resp = client
+        .get(&url)
+        .query(&[("ids", ids_json)])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(LauncherError::Install(format!(
+            "Modrinth 批量查询项目失败: HTTP {}",
+            resp.status().as_u16()
+        )));
+    }
+    let dtos: Vec<ModrinthProjectBatchDto> = resp.json().await?;
+    let expected_type = kind.modrinth_project_type();
+    let expected_mc = mc_version.trim();
+    let expected_loader = if kind == ContentKind::Mod {
+        normalize_modrinth_loader(loader)
+    } else {
+        None
+    };
+
+    let order: HashMap<String, usize> = slice
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.to_ascii_lowercase(), i))
+        .collect();
+
+    let mut filtered: Vec<(usize, RemoteContentHit)> = dtos
+        .into_iter()
+        .filter(|p| {
+            if !p.project_type.is_empty() && !p.project_type.eq_ignore_ascii_case(expected_type) {
+                return false;
+            }
+            if !expected_mc.is_empty() && !p.game_versions.iter().any(|v| v == expected_mc) {
+                return false;
+            }
+            if let Some(el) = expected_loader {
+                if !p.loaders.iter().any(|l| l.eq_ignore_ascii_case(el)) {
+                    return false;
+                }
+            }
+            true
+        })
+        .map(|p| {
+            let rank = order
+                .get(&p.slug.to_ascii_lowercase())
+                .copied()
+                .unwrap_or(usize::MAX);
+            (
+                rank,
+                RemoteContentHit {
+                    source: RemoteContentSource::Modrinth,
+                    project_id: p.id,
+                    slug: p.slug,
+                    title: p.title,
+                    zh_title: None,
+                    description: p.description,
+                    icon_url: p.icon_url,
+                    author: String::new(),
+                    downloads: p.downloads,
+                    categories: p.categories,
+                },
+            )
+        })
+        .collect();
+
+    filtered.sort_by_key(|(rank, _)| *rank);
+    Ok(filtered.into_iter().map(|(_, hit)| hit).collect())
 }
 
 pub async fn list_modrinth_versions(
@@ -619,6 +741,7 @@ mod tests {
             LocalContentItem {
                 file_name: "sodium-0.6.5.jar".into(),
                 display_name: "Sodium".into(),
+                zh_title: None,
                 version: Some("0.6.5".into()),
                 mod_id: Some("sodium".into()),
                 description: None,
@@ -631,6 +754,7 @@ mod tests {
             LocalContentItem {
                 file_name: "fabric-api-0.100.jar".into(),
                 display_name: "Fabric API".into(),
+                zh_title: None,
                 version: Some("0.100.0".into()),
                 mod_id: Some("fabric-api".into()),
                 description: None,
@@ -733,6 +857,7 @@ mod tests {
         let local_items = vec![LocalContentItem {
             file_name: "fabric-api-custom-0.105.0.jar".into(),
             display_name: "Fabric API".into(),
+            zh_title: None,
             version: Some("0.105.0".into()),
             mod_id: Some("fabric-api".into()),
             description: None,
@@ -817,5 +942,68 @@ mod tests {
         .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].project_id, "NEW_1");
+    }
+
+    #[tokio::test]
+    async fn fetch_modrinth_projects_by_slugs_filters_and_preserves_order() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/projects"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                {
+                    "id": "ID_B",
+                    "slug": "sodium-extra",
+                    "project_type": "mod",
+                    "title": "Sodium Extra",
+                    "description": "Extra options",
+                    "icon_url": null,
+                    "downloads": 500,
+                    "categories": ["optimization"],
+                    "game_versions": ["1.21.4"],
+                    "loaders": ["fabric"]
+                },
+                {
+                    "id": "ID_A",
+                    "slug": "sodium",
+                    "project_type": "mod",
+                    "title": "Sodium",
+                    "description": "Fast renderer",
+                    "icon_url": null,
+                    "downloads": 5000,
+                    "categories": ["optimization"],
+                    "game_versions": ["1.21.4"],
+                    "loaders": ["fabric"]
+                },
+                {
+                    "id": "ID_WRONG_LOADER",
+                    "slug": "rubidium",
+                    "project_type": "mod",
+                    "title": "Rubidium",
+                    "description": "Forge port",
+                    "icon_url": null,
+                    "downloads": 1000,
+                    "categories": [],
+                    "game_versions": ["1.21.4"],
+                    "loaders": ["forge"]
+                }
+            ])))
+            .mount(&server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let hits = fetch_modrinth_projects_by_slugs_with_base(
+            &client,
+            &server.uri(),
+            &["sodium".into(), "sodium-extra".into(), "rubidium".into()],
+            ContentKind::Mod,
+            "1.21.4",
+            Some("fabric"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].slug, "sodium");
+        assert_eq!(hits[1].slug, "sodium-extra");
     }
 }
