@@ -176,6 +176,15 @@ export const api = {
     archivePath: string;
     customVersionId: string;
   }) => invoke<ModpackImportResult>('import_modpack', params),
+  installRemoteModpack: (params: {
+    taskId: string;
+    customVersionId: string;
+    downloadUrl: string;
+    fileName: string;
+    sha512?: string | null;
+    sha1?: string | null;
+    fileSize?: number | null;
+  }) => invoke<ModpackImportResult>('install_remote_modpack', params),
   exportModpack: (params: {
     versionId: string;
     outputPath: string;

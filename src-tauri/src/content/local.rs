@@ -149,7 +149,7 @@ fn extract_archive_metadata(path: &Path, kind: ContentKind) -> ExtractedMeta {
             }
             ExtractedMeta::default()
         }
-        ContentKind::Shader | ContentKind::ResourcePack => {
+        ContentKind::Shader | ContentKind::ResourcePack | ContentKind::Modpack => {
             if let Some(raw) = read_zip_entry_string(&mut archive, "pack.mcmeta") {
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
                     let desc = val

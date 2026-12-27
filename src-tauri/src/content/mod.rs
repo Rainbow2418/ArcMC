@@ -11,6 +11,7 @@ pub enum ContentKind {
     Mod,
     Shader,
     ResourcePack,
+    Modpack,
 }
 
 impl ContentKind {
@@ -19,6 +20,7 @@ impl ContentKind {
             ContentKind::Mod => "mods",
             ContentKind::Shader => "shaderpacks",
             ContentKind::ResourcePack => "resourcepacks",
+            ContentKind::Modpack => "modpacks",
         }
     }
 
@@ -26,6 +28,7 @@ impl ContentKind {
         match self {
             ContentKind::Mod => ".jar",
             ContentKind::Shader | ContentKind::ResourcePack => ".zip",
+            ContentKind::Modpack => ".mrpack",
         }
     }
 
@@ -34,6 +37,7 @@ impl ContentKind {
             ContentKind::Mod => "mod",
             ContentKind::Shader => "shader",
             ContentKind::ResourcePack => "resourcepack",
+            ContentKind::Modpack => "modpack",
         }
     }
 
@@ -42,6 +46,7 @@ impl ContentKind {
             ContentKind::Mod => 6,
             ContentKind::ResourcePack => 12,
             ContentKind::Shader => 6552,
+            ContentKind::Modpack => 4471,
         }
     }
 
@@ -140,6 +145,10 @@ pub struct RemoteContentVersion {
     pub sha1: Option<String>,
     pub file_size: Option<u64>,
     pub required_dep_project_ids: Vec<String>,
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    #[serde(default)]
+    pub loaders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -40,6 +40,10 @@ pub struct ModrinthVersionDto {
     pub files: Vec<ModrinthFileDto>,
     #[serde(default)]
     pub dependencies: Vec<ModrinthDepDto>,
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    #[serde(default)]
+    pub loaders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -110,6 +114,8 @@ fn dto_to_remote_version(v: ModrinthVersionDto) -> Option<RemoteContentVersion> 
         sha1: primary.hashes.sha1,
         file_size: Some(primary.size),
         required_dep_project_ids: required_deps,
+        game_versions: v.game_versions,
+        loaders: v.loaders,
     })
 }
 
@@ -157,7 +163,7 @@ pub async fn search_modrinth_with_base(
     if !mc_version.trim().is_empty() {
         facets.push(vec![format!("versions:{}", mc_version.trim())]);
     }
-    if kind == ContentKind::Mod {
+    if matches!(kind, ContentKind::Mod | ContentKind::Modpack) {
         if let Some(l) = normalize_modrinth_loader(loader) {
             facets.push(vec![format!("categories:{l}")]);
         }
@@ -266,7 +272,7 @@ pub async fn fetch_modrinth_projects_by_slugs_with_base(
     let dtos: Vec<ModrinthProjectBatchDto> = resp.json().await?;
     let expected_type = kind.modrinth_project_type();
     let expected_mc = mc_version.trim();
-    let expected_loader = if kind == ContentKind::Mod {
+    let expected_loader = if matches!(kind, ContentKind::Mod | ContentKind::Modpack) {
         normalize_modrinth_loader(loader)
     } else {
         None
@@ -359,7 +365,7 @@ pub async fn list_modrinth_versions_with_base(
             serde_json::to_string(&[mc_version.trim()])?,
         ));
     }
-    if kind == ContentKind::Mod {
+    if matches!(kind, ContentKind::Mod | ContentKind::Modpack) {
         if let Some(l) = normalize_modrinth_loader(loader) {
             params.push(("loaders", serde_json::to_string(&[l])?));
         }
@@ -793,6 +799,8 @@ mod tests {
             sha1: Some("new_sha1".into()),
             file_size: Some(1234),
             required_dep_project_ids: vec!["P7dR8mSH".into(), "DEP_MISSING".into()],
+            game_versions: vec!["1.21.4".into()],
+            loaders: vec!["fabric".into()],
         };
 
         let plan = resolve_modrinth_install_targets_with_base(
@@ -881,6 +889,8 @@ mod tests {
             sha1: Some("s1".into()),
             file_size: Some(100),
             required_dep_project_ids: vec!["P7dR8mSH".into()],
+            game_versions: vec!["1.21.4".into()],
+            loaders: vec!["fabric".into()],
         };
 
         let client = reqwest::Client::new();
@@ -1005,5 +1015,84 @@ mod tests {
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].slug, "sodium");
         assert_eq!(hits[1].slug, "sodium-extra");
+    }
+
+    #[tokio::test]
+    async fn modrinth_modpack_search_and_versions_include_facets_and_metadata() {
+        let server = MockServer::start().await;
+
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .and(wiremock::matchers::query_param(
+                "facets",
+                r#"[["project_type:modpack"],["versions:1.20.1"],["categories:fabric"]]"#,
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "hits": [{
+                    "project_id": "MP_ID",
+                    "slug": "fabulously-optimized",
+                    "title": "Fabulously Optimized",
+                    "description": "OptiFine alternative pack",
+                    "icon_url": null,
+                    "author": "robotkoer",
+                    "downloads": 9000000,
+                    "categories": ["optimization"]
+                }]
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/project/MP_ID/version"))
+            .and(wiremock::matchers::query_param("loaders", r#"["fabric"]"#))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "id": "MP_VER_1",
+                "project_id": "MP_ID",
+                "version_number": "5.4.0",
+                "name": "FO 5.4.0",
+                "game_versions": ["1.20.1"],
+                "loaders": ["fabric"],
+                "files": [{
+                    "url": "https://cdn.modrinth.com/FO-5.4.0.mrpack",
+                    "filename": "FO-5.4.0.mrpack",
+                    "primary": true,
+                    "size": 42000,
+                    "hashes": { "sha512": "abc", "sha1": "def" }
+                }],
+                "dependencies": []
+            }])))
+            .mount(&server)
+            .await;
+
+        let client = reqwest::Client::new();
+        let hits = search_modrinth_with_base(
+            &client,
+            &server.uri(),
+            "fabulously",
+            ContentKind::Modpack,
+            "1.20.1",
+            Some("fabric"),
+            RemoteSortBy::Downloads,
+            0,
+            20,
+        )
+        .await
+        .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].project_id, "MP_ID");
+
+        let versions = list_modrinth_versions_with_base(
+            &client,
+            &server.uri(),
+            "MP_ID",
+            ContentKind::Modpack,
+            "1.20.1",
+            Some("fabric"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].game_versions, vec!["1.20.1".to_string()]);
+        assert_eq!(versions[0].loaders, vec!["fabric".to_string()]);
     }
 }

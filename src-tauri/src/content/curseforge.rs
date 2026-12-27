@@ -58,6 +58,8 @@ struct CfFileDto {
     download_url: Option<String>,
     #[serde(default)]
     hashes: Vec<CfHashDto>,
+    #[serde(default)]
+    game_versions: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -144,7 +146,7 @@ pub async fn search_curseforge_with_base(
     if !mc_version.trim().is_empty() {
         params.push(("gameVersion", mc_version.trim().to_string()));
     }
-    if kind == ContentKind::Mod {
+    if matches!(kind, ContentKind::Mod | ContentKind::Modpack) {
         if let Some(lt) = cf_loader_type(loader) {
             params.push(("modLoaderType", lt.to_string()));
         }
@@ -201,7 +203,7 @@ pub async fn list_curseforge_files(
     if !mc_version.trim().is_empty() {
         params.push(("gameVersion", mc_version.trim().to_string()));
     }
-    if kind == ContentKind::Mod {
+    if matches!(kind, ContentKind::Mod | ContentKind::Modpack) {
         if let Some(lt) = cf_loader_type(loader) {
             params.push(("modLoaderType", lt.to_string()));
         }
@@ -229,6 +231,16 @@ pub async fn list_curseforge_files(
             } else {
                 None
             };
+            let mut loaders = Vec::new();
+            let mut game_versions = Vec::new();
+            for gv in f.game_versions {
+                let lower = gv.to_ascii_lowercase();
+                if matches!(lower.as_str(), "fabric" | "forge" | "neoforge" | "quilt") {
+                    loaders.push(lower);
+                } else {
+                    game_versions.push(gv);
+                }
+            }
             RemoteContentVersion {
                 source: RemoteContentSource::Curseforge,
                 project_id: f.mod_id.to_string(),
@@ -242,6 +254,8 @@ pub async fn list_curseforge_files(
                 sha1,
                 file_size: Some(f.file_length),
                 required_dep_project_ids: Vec::new(),
+                game_versions,
+                loaders,
             }
         })
         .collect())

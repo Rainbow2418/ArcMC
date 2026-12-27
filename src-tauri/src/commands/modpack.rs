@@ -79,16 +79,7 @@ pub async fn import_modpack(
         )));
     }
 
-    let cf_key = read_curseforge_key(&state)?;
     let archive_pb = PathBuf::from(&archive_path);
-    let preview = {
-        let p = archive_pb.clone();
-        let has_key = cf_key.is_some();
-        tokio::task::spawn_blocking(move || inspect_pack(&p, has_key))
-            .await
-            .map_err(|e| LauncherError::Internal(e.to_string()))??
-    };
-
     // Register cancellation token immediately
     let cancel = CancellationToken::new();
     {
@@ -98,6 +89,166 @@ pub async fn import_modpack(
             .map_err(|_| LauncherError::Internal("下载队列锁异常".into()))?;
         map.insert(task_id.clone(), cancel.clone());
     }
+
+    let result = import_modpack_with_token(
+        app,
+        &state,
+        task_id.clone(),
+        archive_pb,
+        custom_version_id,
+        cancel,
+    )
+    .await;
+
+    if let Ok(mut map) = state.downloads.lock() {
+        map.remove(&task_id);
+    }
+
+    result
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn install_remote_modpack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    custom_version_id: String,
+    download_url: String,
+    file_name: String,
+    sha512: Option<String>,
+    sha1: Option<String>,
+    file_size: Option<u64>,
+) -> Result<ModpackImportResult, LauncherError> {
+    validate_version_id(&custom_version_id)?;
+    let trimmed_url = download_url.trim();
+    if !(trimmed_url.starts_with("https://") || trimmed_url.starts_with("http://")) {
+        return Err(LauncherError::InvalidInput("无效的整合包下载地址".into()));
+    }
+
+    let (cfg, app_data_dir) = {
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        (guard.get(), guard.app_data_dir().to_path_buf())
+    };
+
+    let mc_root = PathBuf::from(&cfg.minecraft_dir);
+    let ver_dir = mc_root.join("versions").join(&custom_version_id);
+    if ver_dir.exists() {
+        return Err(LauncherError::InvalidInput(format!(
+            "本地已存在同名版本 {custom_version_id}，请换一个实例名称"
+        )));
+    }
+
+    let raw_name = file_name
+        .rsplit(['/', '\\'])
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .unwrap_or("modpack.mrpack");
+    let safe_file_name: String = raw_name
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cache_dir = app_data_dir.join("cache").join("modpacks");
+    std::fs::create_dir_all(&cache_dir)?;
+    let temp_archive = cache_dir.join(format!("{task_id}_{safe_file_name}"));
+
+    let cancel = CancellationToken::new();
+    {
+        let mut map = state
+            .downloads
+            .lock()
+            .map_err(|_| LauncherError::Internal("下载队列锁异常".into()))?;
+        map.insert(task_id.clone(), cancel.clone());
+    }
+
+    let pool = DownloadPool::new(
+        state.client.clone(),
+        cfg.download.concurrency,
+        cfg.download.source,
+        cfg.download.max_retries,
+    );
+    let app_dl = app.clone();
+    let dl_item = BatchDownloadItem {
+        candidates: vec![trimmed_url.to_string()],
+        dest: temp_archive.clone(),
+        sha1,
+        sha512,
+        size: file_size,
+        display_name: safe_file_name,
+    };
+
+    let dl_res = pool
+        .download_batch_best_effort(
+            &task_id,
+            "下载整合包压缩包",
+            vec![dl_item],
+            cancel.clone(),
+            move |p| {
+                let _ = app_dl.emit("download://progress", p);
+            },
+        )
+        .await;
+
+    let result = match dl_res {
+        Err(err) => Err(err),
+        Ok(failed) if !failed.is_empty() => Err(LauncherError::Install(format!(
+            "整合包下载失败: {}",
+            failed[0].reason
+        ))),
+        Ok(_) => {
+            import_modpack_with_token(
+                app,
+                &state,
+                task_id.clone(),
+                temp_archive.clone(),
+                custom_version_id,
+                cancel,
+            )
+            .await
+        }
+    };
+
+    let _ = std::fs::remove_file(&temp_archive);
+    if let Ok(mut map) = state.downloads.lock() {
+        map.remove(&task_id);
+    }
+    result
+}
+
+async fn import_modpack_with_token(
+    app: AppHandle,
+    state: &State<'_, AppState>,
+    task_id: String,
+    archive_pb: PathBuf,
+    custom_version_id: String,
+    cancel: CancellationToken,
+) -> Result<ModpackImportResult, LauncherError> {
+    let cfg = {
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        guard.get()
+    };
+    let mc_root = PathBuf::from(&cfg.minecraft_dir);
+    let cf_key = read_curseforge_key(state)?;
+    let preview = {
+        let p = archive_pb.clone();
+        let has_key = cf_key.is_some();
+        tokio::task::spawn_blocking(move || inspect_pack(&p, has_key))
+            .await
+            .map_err(|e| LauncherError::Internal(e.to_string()))??
+    };
 
     // Force isolated mode for imported modpack
     {
@@ -167,10 +318,7 @@ pub async fn import_modpack(
     .await;
 
     if let Err(err) = install_res {
-        if let Ok(mut map) = state.downloads.lock() {
-            map.remove(&task_id);
-        }
-        cleanup_rollback(&state, &mc_root, &custom_version_id);
+        cleanup_rollback(state, &mc_root, &custom_version_id);
         return Err(err);
     }
 
@@ -283,12 +431,8 @@ pub async fn import_modpack(
     }
     .await;
 
-    if let Ok(mut map) = state.downloads.lock() {
-        map.remove(&task_id);
-    }
-
     if result.is_err() {
-        cleanup_rollback(&state, &mc_root, &custom_version_id);
+        cleanup_rollback(state, &mc_root, &custom_version_id);
     }
 
     result

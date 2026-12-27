@@ -257,7 +257,7 @@ export interface GameExitEvent {
   crashReport?: CrashAnalysis | null;
 }
 
-export type ContentKind = 'mod' | 'shader' | 'resourcePack';
+export type ContentKind = 'mod' | 'shader' | 'resourcePack' | 'modpack';
 
 export interface LocalContentItem {
   fileName: string;
@@ -303,6 +303,8 @@ export interface RemoteContentVersion {
   sha1?: string | null;
   fileSize?: number | null;
   requiredDepProjectIds: string[];
+  gameVersions?: string[];
+  loaders?: string[];
 }
 
 export interface ContentUpdateCandidate {

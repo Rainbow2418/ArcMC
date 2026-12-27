@@ -100,6 +100,7 @@ pub fn run() {
             commands::content::refresh_zh_dict,
             commands::modpack::inspect_modpack,
             commands::modpack::import_modpack,
+            commands::modpack::install_remote_modpack,
             commands::modpack::export_modpack,
             commands::multiplayer::get_multiplayer_status,
             commands::multiplayer::download_multiplayer_core,

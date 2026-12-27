@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatError } from '../api/tauri';
+import { ModpackMarketPanel } from '../components/ModpackMarketPanel';
 import {
   usePersistedViewMode,
   ViewModeMenu,
@@ -25,6 +26,7 @@ import type {
 } from '../types/launcher';
 
 type VersionFilter = 'release' | 'snapshot' | 'old' | 'all';
+type DownloadCenterTab = 'versions' | 'modpacks';
 type LoaderTab = 'vanilla' | 'fabric' | 'forge' | 'neoforge';
 type DownloadViewMode = 'compact' | 'tiles' | 'details' | 'cards';
 
@@ -103,6 +105,7 @@ export function DownloadPage({
   listLoaders = api.listLoaderVersions,
   onInstall,
 }: DownloadPageProps) {
+  const [centerTab, setCenterTab] = useState<DownloadCenterTab>('versions');
   const [manifest, setManifest] = useState<VersionManifest | null>(null);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -255,21 +258,60 @@ export function DownloadPage({
     <div className="flex h-full flex-col gap-5 pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">游戏版本下载</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {centerTab === 'versions' ? '游戏版本下载' : '整合包市场'}
+          </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            选择任意 Minecraft 版本，支持纯原版或一键挂载 Fabric / Forge / NeoForge。
+            {centerTab === 'versions'
+              ? '选择任意 Minecraft 版本，支持纯原版或一键挂载 Fabric / Forge / NeoForge。'
+              : '搜索 Modrinth 与 CurseForge 热门整合包，一键创建独立隔离实例并自动安装。'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={loadManifest}
-          disabled={loadingList}
-          className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium transition hover:border-[var(--accent)]"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
-          <span>刷新清单</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setCenterTab('versions')}
+              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                centerTab === 'versions'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              游戏版本
+            </button>
+            <button
+              type="button"
+              onClick={() => setCenterTab('modpacks')}
+              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                centerTab === 'modpacks'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              整合包市场
+            </button>
+          </div>
+          {centerTab === 'versions' && (
+            <button
+              type="button"
+              onClick={loadManifest}
+              disabled={loadingList}
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium transition hover:border-[var(--accent)]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
+              <span>刷新清单</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {centerTab === 'modpacks' ? (
+        <div key="modpacks" className="tab-panel-enter flex min-h-0 flex-1 flex-col">
+          <ModpackMarketPanel />
+        </div>
+      ) : (
+        <>
 
       {/* Filters & Search */}
       <div className="glass-card flex flex-wrap items-center gap-3 rounded-2xl p-3.5">
@@ -591,6 +633,8 @@ export function DownloadPage({
           </div>
         )}
       </dialog>
+        </>
+      )}
     </div>
   );
 }

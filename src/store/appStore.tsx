@@ -99,6 +99,14 @@ interface AppStoreValue {
     archivePath: string;
     customVersionId: string;
   }) => Promise<ModpackImportResult | null>;
+  startInstallRemoteModpack: (params: {
+    customVersionId: string;
+    downloadUrl: string;
+    fileName: string;
+    sha512?: string | null;
+    sha1?: string | null;
+    fileSize?: number | null;
+  }) => Promise<ModpackImportResult | null>;
   toasts: ToastItem[];
   pushToast: (kind: ToastItem['kind'], message: string) => void;
   updateConfig: (next: AppConfig) => Promise<void>;
@@ -739,6 +747,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushToast, refreshLocalVersions, replaceConfigLocal],
   );
 
+  const startInstallRemoteModpack = useCallback(
+    async (params: {
+      customVersionId: string;
+      downloadUrl: string;
+      fileName: string;
+      sha512?: string | null;
+      sha1?: string | null;
+      fileSize?: number | null;
+    }): Promise<ModpackImportResult | null> => {
+      const taskId = `modpack-remote-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setDownloadTasks((prev) => [
+        {
+          taskId,
+          label: `安装整合包 ${params.customVersionId}`,
+          stage: '准备下载整合包...',
+          completedFiles: 0,
+          totalFiles: 0,
+          downloadedBytes: 0,
+          totalBytes: 0,
+          speedBytesPerSec: 0,
+          status: 'running',
+        },
+        ...prev,
+      ]);
+      setDownloadDrawerOpen(true);
+
+      try {
+        const res = await api.installRemoteModpack({ taskId, ...params });
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId
+              ? { ...t, status: 'done', stage: `已安装 ${res.installedFiles} 个文件` }
+              : t,
+          ),
+        );
+        pushToast('success', `整合包 ${res.versionId} 安装完成`);
+        await refreshLocalVersions();
+        if (isTauriRuntime()) {
+          const updatedCfg = await api.setSelectedVersion(res.versionId);
+          replaceConfigLocal(updatedCfg);
+        }
+        return res;
+      } catch (e) {
+        const msg = formatError(e);
+        const cancelled = msg.includes('取消');
+        setDownloadTasks((prev) =>
+          prev.map((t) =>
+            t.taskId === taskId
+              ? {
+                  ...t,
+                  status: cancelled ? 'cancelled' : 'error',
+                  stage: cancelled ? '已取消' : '安装失败',
+                  errorMessage: msg,
+                }
+              : t,
+          ),
+        );
+        pushToast(cancelled ? 'info' : 'error', msg);
+        return null;
+      }
+    },
+    [pushToast, refreshLocalVersions, replaceConfigLocal],
+  );
+
   return (
     <AppStoreContext.Provider
       value={{
@@ -765,6 +837,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         openContentManager,
         analyzeLatestCrash,
         startImportModpack,
+        startInstallRemoteModpack,
         toasts,
         pushToast,
         updateConfig,
