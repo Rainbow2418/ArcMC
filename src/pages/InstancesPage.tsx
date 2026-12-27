@@ -1,22 +1,73 @@
 import {
   AlertTriangle,
+  Archive,
+  ExternalLink,
   FolderOpen,
+  Package,
   Play,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, formatError } from '../api/tauri';
+import { InstanceContentPanel } from '../components/InstanceContentPanel';
 import { useAppStore } from '../store/appStore';
-import type { InstanceOverride, IsolationMode, LocalVersionSummary } from '../types/launcher';
+import type {
+  InstanceOverride,
+  IsolationMode,
+  LaunchOptionsOverride,
+  LocalVersionSummary,
+  ModpackImportResult,
+  ModpackPreview,
+} from '../types/launcher';
+
+function formatEnvLines(env: Record<string, string>): string {
+  return Object.entries(env)
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+}
+
+function parseEnvLines(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || !line.includes('=')) continue;
+    const idx = line.indexOf('=');
+    const key = line.slice(0, idx).trim();
+    const val = line.slice(idx + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+function showNativeDialog(dlg: HTMLDialogElement | null) {
+  if (!dlg) return;
+  if (typeof dlg.showModal === 'function') {
+    if (!dlg.open) dlg.showModal();
+  } else {
+    dlg.setAttribute('open', '');
+  }
+}
+
+function closeNativeDialog(dlg: HTMLDialogElement | null) {
+  if (!dlg) return;
+  if (typeof dlg.close === 'function' && dlg.open) dlg.close();
+  else dlg.removeAttribute('open');
+}
+
+const DEFAULT_EXPORT_INCLUDES = ['mods', 'config', 'shaderpacks', 'resourcepacks', 'options.txt'];
 
 export function InstancesPage() {
   const {
     config,
     localVersions,
     javas,
+    contentManagerVersionId,
+    openContentManager,
+    startImportModpack,
     refreshLocalVersions,
     replaceConfigLocal,
     launchVersion,
@@ -26,31 +77,70 @@ export function InstancesPage() {
 
   const [editingVer, setEditingVer] = useState<LocalVersionSummary | null>(null);
   const [draft, setDraft] = useState<InstanceOverride>({ isolation: 'inherit' });
+  const [draftEnvText, setDraftEnvText] = useState('');
   const [deletingVer, setDeletingVer] = useState<LocalVersionSummary | null>(null);
+
+  // Modpack import state
+  const [importArchivePath, setImportArchivePath] = useState<string | null>(null);
+  const [importPreview, setImportPreview] = useState<ModpackPreview | null>(null);
+  const [importCustomId, setImportCustomId] = useState('');
+  const [importResult, setImportResult] = useState<ModpackImportResult | null>(null);
+
+  // Modpack export state
+  const [exportVer, setExportVer] = useState<LocalVersionSummary | null>(null);
+  const [exportName, setExportName] = useState('');
+  const [exportVersion, setExportVersion] = useState('1.0.0');
+  const [exportSummary, setExportSummary] = useState('');
+  const [exportIncludes, setExportIncludes] = useState<string[]>(DEFAULT_EXPORT_INCLUDES);
+  const [exporting, setExporting] = useState(false);
+
   const dialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const importDialogRef = useRef<HTMLDialogElement>(null);
+  const importResultDialogRef = useRef<HTMLDialogElement>(null);
+  const exportDialogRef = useRef<HTMLDialogElement>(null);
+
+  const effectiveIsolation = (id: string) => {
+    const mode = config.instanceOverrides[id]?.isolation ?? 'inherit';
+    if (mode === 'isolated') return true;
+    if (mode === 'shared') return false;
+    return config.versionIsolation;
+  };
+
+  const getGameDir = (id: string) =>
+    effectiveIsolation(id) ? `${config.minecraftDir}\\versions\\${id}` : config.minecraftDir;
+
+  // If user opened Content Management for a local version, render the workbench in-page
+  const activeContentVer = contentManagerVersionId
+    ? localVersions.find((v) => v.id === contentManagerVersionId) ?? null
+    : null;
+  if (activeContentVer) {
+    return (
+      <InstanceContentPanel
+        version={activeContentVer}
+        gameDir={getGameDir(activeContentVer.id)}
+        onBack={() => openContentManager(null)}
+      />
+    );
+  }
 
   const openSettings = (v: LocalVersionSummary) => {
     const existing = config.instanceOverrides[v.id] ?? { isolation: 'inherit' };
+    const existingLaunch: LaunchOptionsOverride = existing.launch ?? { customEnv: {} };
     setEditingVer(v);
-    setDraft({ ...existing });
-    const dlg = dialogRef.current;
-    if (dlg) {
-      if (typeof dlg.showModal === 'function') {
-        if (!dlg.open) dlg.showModal();
-      } else {
-        dlg.setAttribute('open', '');
-      }
-    }
+    setDraft({ ...existing, launch: { ...existingLaunch } });
+    setDraftEnvText(formatEnvLines(existingLaunch.customEnv ?? {}));
+    showNativeDialog(dialogRef.current);
   };
 
   const closeSettings = () => {
-    const dlg = dialogRef.current;
-    if (dlg) {
-      if (typeof dlg.close === 'function' && dlg.open) dlg.close();
-      else dlg.removeAttribute('open');
-    }
+    closeNativeDialog(dialogRef.current);
     setEditingVer(null);
+  };
+
+  const updateDraftLaunch = (patch: Partial<LaunchOptionsOverride>) => {
+    const cur: LaunchOptionsOverride = draft.launch ?? { customEnv: {} };
+    setDraft({ ...draft, launch: { ...cur, ...patch } });
   };
 
   const handleSaveOverride = async () => {
@@ -67,22 +157,11 @@ export function InstancesPage() {
 
   const requestDeleteVersion = (v: LocalVersionSummary) => {
     setDeletingVer(v);
-    const dlg = deleteDialogRef.current;
-    if (dlg) {
-      if (typeof dlg.showModal === 'function') {
-        if (!dlg.open) dlg.showModal();
-      } else {
-        dlg.setAttribute('open', '');
-      }
-    }
+    showNativeDialog(deleteDialogRef.current);
   };
 
   const closeDeleteDialog = () => {
-    const dlg = deleteDialogRef.current;
-    if (dlg) {
-      if (typeof dlg.close === 'function' && dlg.open) dlg.close();
-      else dlg.removeAttribute('open');
-    }
+    closeNativeDialog(deleteDialogRef.current);
     setDeletingVer(null);
   };
 
@@ -99,17 +178,83 @@ export function InstancesPage() {
     }
   };
 
-  const effectiveIsolation = (id: string) => {
-    const mode = config.instanceOverrides[id]?.isolation ?? 'inherit';
-    if (mode === 'isolated') return true;
-    if (mode === 'shared') return false;
-    return config.versionIsolation;
+  const handlePickAndInspectModpack = async () => {
+    const archive = await api.pickModpackArchive();
+    if (!archive) return;
+    try {
+      const preview = await api.inspectModpack(archive);
+      setImportArchivePath(archive);
+      setImportPreview(preview);
+      setImportCustomId(preview.suggestedVersionId);
+      showNativeDialog(importDialogRef.current);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    }
   };
 
-  const getGameDir = (id: string) =>
-    effectiveIsolation(id)
-      ? `${config.minecraftDir}\\versions\\${id}`
-      : config.minecraftDir;
+  const closeImportDialog = () => {
+    closeNativeDialog(importDialogRef.current);
+    setImportPreview(null);
+    setImportArchivePath(null);
+  };
+
+  const handleConfirmImportModpack = async () => {
+    if (!importArchivePath || !importCustomId.trim()) return;
+    const archivePath = importArchivePath;
+    const customVersionId = importCustomId.trim();
+    closeImportDialog();
+    const res = await startImportModpack({ archivePath, customVersionId });
+    if (res && (res.failedFiles.length > 0 || res.manualFiles.length > 0)) {
+      setImportResult(res);
+      showNativeDialog(importResultDialogRef.current);
+    }
+  };
+
+  const openExportDialog = (v: LocalVersionSummary) => {
+    setExportVer(v);
+    setExportName(v.id);
+    setExportVersion('1.0.0');
+    setExportSummary('');
+    setExportIncludes(DEFAULT_EXPORT_INCLUDES);
+    showNativeDialog(exportDialogRef.current);
+  };
+
+  const closeExportDialog = () => {
+    closeNativeDialog(exportDialogRef.current);
+    setExportVer(null);
+  };
+
+  const toggleExportInclude = (entry: string) => {
+    setExportIncludes((prev) =>
+      prev.includes(entry) ? prev.filter((x) => x !== entry) : [...prev, entry],
+    );
+  };
+
+  const handleConfirmExport = async () => {
+    if (!exportVer || !exportName.trim()) return;
+    const outPath = await api.pickSaveMrpackPath(exportName.trim());
+    if (!outPath) return;
+    setExporting(true);
+    try {
+      const res = await api.exportModpack({
+        versionId: exportVer.id,
+        outputPath: outPath,
+        packName: exportName.trim(),
+        packVersion: exportVersion.trim() || '1.0.0',
+        summary: exportSummary.trim(),
+        includeEntries: exportIncludes,
+      });
+      pushToast(
+        'success',
+        `导出成功：索引 ${res.indexedCount} 个 Modrinth 文件，打包 ${res.overrideCount} 个覆盖文件`,
+      );
+      closeExportDialog();
+    } catch (e) {
+      pushToast('error', formatError(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const hasMatchedJava = (v: LocalVersionSummary) => {
     const instJava = config.instanceOverrides[v.id]?.javaPath;
@@ -124,16 +269,37 @@ export function InstancesPage() {
     return javas.some((j) => j.is64bit && j.majorVersion === v.requiredJavaMajor);
   };
 
+  const triBoolToSelect = (val?: boolean | null) =>
+    val === true ? 'on' : val === false ? 'off' : 'inherit';
+  const selectToTriBool = (val: string): boolean | null =>
+    val === 'on' ? true : val === 'off' ? false : null;
+
+  const formatLoaderLabel = (preview: ModpackPreview) => {
+    const l = preview.loader;
+    if (l.type === 'fabric') return `Fabric ${l.loaderVersion}`;
+    if (l.type === 'forge') return `Forge ${l.forgeVersion}`;
+    if (l.type === 'neoforge') return `NeoForge ${l.neoforgeVersion}`;
+    return 'Vanilla';
+  };
+
   return (
     <div className="flex flex-col gap-5 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">本地版本管理</h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            共扫描到 {localVersions.length} 个本地版本，支持单版本独立隔离、Java 与内存覆盖。
+            共扫描到 {localVersions.length} 个本地版本，支持单版本内容管理、整合包导入导出、独立隔离与启动覆盖。
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handlePickAndInspectModpack}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium hover:border-[var(--accent)]"
+          >
+            <Archive className="h-3.5 w-3.5" />
+            导入整合包
+          </button>
           <button
             type="button"
             onClick={refreshLocalVersions}
@@ -158,13 +324,22 @@ export function InstancesPage() {
           <p className="text-xs text-[var(--text-secondary)]">
             目录：{config.minecraftDir}\versions
           </p>
-          <button
-            type="button"
-            onClick={() => setActiveTab('download')}
-            className="btn-accent mt-2 rounded-xl px-5 py-2.5 text-xs font-semibold"
-          >
-            前往版本下载中心
-          </button>
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePickAndInspectModpack}
+              className="rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold hover:border-[var(--accent)]"
+            >
+              导入整合包
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('download')}
+              className="btn-accent rounded-xl px-5 py-2.5 text-xs font-semibold"
+            >
+              前往版本下载中心
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -217,12 +392,22 @@ export function InstancesPage() {
                   {!javaMatch && (
                     <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                      <span>本机未找到精确匹配的 Java {v.requiredJavaMajor}，启动时将自动回退或可在独立设置中指定。</span>
+                      <span>
+                        本机未找到精确匹配的 Java {v.requiredJavaMajor}，启动时将自动回退或可在独立设置中指定。
+                      </span>
                     </div>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-3">
+                  <button
+                    type="button"
+                    onClick={() => openContentManager(v.id)}
+                    className="flex items-center gap-1 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent)] hover:opacity-90"
+                  >
+                    <Package className="h-3.5 w-3.5" />
+                    内容管理
+                  </button>
                   <button
                     type="button"
                     onClick={() => openSettings(v)}
@@ -233,19 +418,19 @@ export function InstancesPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => openExportDialog(v)}
+                    className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    导出整合包
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => api.openPathInExplorer(gameDir)}
                     className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                     游戏目录
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => api.openPathInExplorer(`${gameDir}\\mods`)}
-                    className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                    Mods 目录
                   </button>
                   <button
                     type="button"
@@ -265,7 +450,7 @@ export function InstancesPage() {
       {/* Per-version Override Dialog */}
       <dialog ref={dialogRef} aria-labelledby="instance-settings-title">
         {editingVer && (
-          <div className="glass-panel rounded-2xl p-6 shadow-2xl">
+          <div className="glass-panel max-h-[85vh] overflow-y-auto rounded-2xl p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h1 id="instance-settings-title" className="text-lg font-bold">
                 版本独立设置：{editingVer.id}
@@ -303,9 +488,7 @@ export function InstancesPage() {
                 </span>
                 <select
                   value={draft.javaPath ?? ''}
-                  onChange={(e) =>
-                    setDraft({ ...draft, javaPath: e.target.value || null })
-                  }
+                  onChange={(e) => setDraft({ ...draft, javaPath: e.target.value || null })}
                   className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-[var(--text-primary)] outline-none"
                 >
                   <option value="">跟随全局设置</option>
@@ -366,12 +549,127 @@ export function InstancesPage() {
                   type="text"
                   placeholder="跟随全局"
                   value={draft.extraJvmArgs ?? ''}
-                  onChange={(e) =>
-                    setDraft({ ...draft, extraJvmArgs: e.target.value || null })
-                  }
+                  onChange={(e) => setDraft({ ...draft, extraJvmArgs: e.target.value || null })}
                   className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 font-mono outline-none"
                 />
               </label>
+
+              {/* Tri-state Window & Quick Launch Overrides */}
+              <div className="border-t border-[var(--border-subtle)] pt-3">
+                <div className="mb-3 font-semibold text-[var(--text-primary)]">
+                  窗口与启动快捷覆盖
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[var(--text-secondary)]">窗口宽度（留空跟随全局）</span>
+                    <input
+                      type="number"
+                      min={320}
+                      placeholder="跟随全局"
+                      value={draft.launch?.windowWidth ?? ''}
+                      onChange={(e) =>
+                        updateDraftLaunch({
+                          windowWidth: e.target.value ? Number(e.target.value) : null,
+                        })
+                      }
+                      className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[var(--text-secondary)]">窗口高度（留空跟随全局）</span>
+                    <input
+                      type="number"
+                      min={200}
+                      placeholder="跟随全局"
+                      value={draft.launch?.windowHeight ?? ''}
+                      onChange={(e) =>
+                        updateDraftLaunch({
+                          windowHeight: e.target.value ? Number(e.target.value) : null,
+                        })
+                      }
+                      className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[var(--text-secondary)]">全屏启动</span>
+                    <select
+                      value={triBoolToSelect(draft.launch?.fullscreen)}
+                      onChange={(e) =>
+                        updateDraftLaunch({ fullscreen: selectToTriBool(e.target.value) })
+                      }
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-[var(--text-primary)] outline-none"
+                    >
+                      <option value="inherit">跟随全局</option>
+                      <option value="on">强制开启全屏</option>
+                      <option value="off">强制窗口模式</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[var(--text-secondary)]">优先使用独立显卡</span>
+                    <select
+                      value={triBoolToSelect(draft.launch?.preferDedicatedGpu)}
+                      onChange={(e) =>
+                        updateDraftLaunch({
+                          preferDedicatedGpu: selectToTriBool(e.target.value),
+                        })
+                      }
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[rgb(var(--surface-elevated-rgb))] px-3 py-2 text-[var(--text-primary)] outline-none"
+                    >
+                      <option value="inherit">跟随全局</option>
+                      <option value="on">强制开启独显</option>
+                      <option value="off">强制关闭独显提示</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[var(--text-secondary)]">
+                      自动直连服务器（输入地址覆盖，留空跟随全局）
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="留空跟随全局（如 play.example.com:25565）"
+                      value={draft.launch?.serverAddress ?? ''}
+                      onChange={(e) =>
+                        updateDraftLaunch({
+                          serverAddress: e.target.value ? e.target.value : null,
+                        })
+                      }
+                      className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 font-mono outline-none"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[var(--text-secondary)]">自定义游戏窗口标题</span>
+                    <input
+                      type="text"
+                      placeholder="留空跟随全局"
+                      value={draft.launch?.customWindowTitle ?? ''}
+                      onChange={(e) =>
+                        updateDraftLaunch({
+                          customWindowTitle: e.target.value ? e.target.value : null,
+                        })
+                      }
+                      className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[var(--text-secondary)]">
+                      单版本额外环境变量（每行 KEY=VALUE，同名键覆盖全局）
+                    </span>
+                    <textarea
+                      rows={2}
+                      placeholder="KEY=VALUE"
+                      value={draftEnvText}
+                      onChange={(e) => {
+                        setDraftEnvText(e.target.value);
+                        updateDraftLaunch({ customEnv: parseEnvLines(e.target.value) });
+                      }}
+                      className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 font-mono outline-none"
+                    />
+                  </label>
+                </div>
+              </div>
             </div>
 
             <div className="mt-6 flex justify-end gap-2">
@@ -393,6 +691,268 @@ export function InstancesPage() {
           </div>
         )}
       </dialog>
+
+      {/* Modpack Import Preview Dialog */}
+      <dialog ref={importDialogRef} aria-labelledby="import-modpack-title">
+        {importPreview && (
+          <div className="glass-panel rounded-2xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h1 id="import-modpack-title" className="text-lg font-bold">
+                导入整合包预览
+              </h1>
+              <button
+                type="button"
+                onClick={closeImportDialog}
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3 text-xs">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-black/20 p-3.5">
+                <div className="text-sm font-bold">{importPreview.name}</div>
+                {importPreview.summary && (
+                  <p className="mt-1 text-[var(--text-secondary)]">{importPreview.summary}</p>
+                )}
+                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                  <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-semibold text-[var(--accent)]">
+                    {importPreview.format === 'mrpack' ? 'Modrinth .mrpack' : 'CurseForge .zip'}
+                  </span>
+                  <span className="rounded bg-white/10 px-2 py-0.5">
+                    MC {importPreview.mcVersion}
+                  </span>
+                  <span className="rounded bg-white/10 px-2 py-0.5">
+                    {formatLoaderLabel(importPreview)}
+                  </span>
+                  <span className="rounded bg-white/10 px-2 py-0.5">
+                    {importPreview.fileCount} 个整合包文件
+                  </span>
+                </div>
+              </div>
+
+              {importPreview.requiresCurseforgeKey && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200">
+                  未检测到 CurseForge API Key：导入仍会为你自动安装游戏核心、加载器与配置文件（overrides），并在结束后列出所有需手动下载的 Mod 链接。若想自动拉取全部 Mod，请先去「全局设置」填写 CurseForge API Key。
+                </div>
+              )}
+
+              <label className="flex flex-col gap-1.5">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  新建独立隔离实例名称
+                </span>
+                <input
+                  type="text"
+                  value={importCustomId}
+                  onChange={(e) => setImportCustomId(e.target.value)}
+                  className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none focus:border-[var(--accent)]"
+                />
+              </label>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeImportDialog}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={!importCustomId.trim()}
+                onClick={handleConfirmImportModpack}
+                className="btn-accent rounded-xl px-5 py-2 text-xs font-semibold disabled:opacity-50"
+              >
+                开始导入
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+      {/* Modpack Post-Import Failed / Manual Files Dialog */}
+      <dialog ref={importResultDialogRef} aria-labelledby="import-result-title">
+        {importResult && (
+          <div className="glass-panel max-h-[80vh] overflow-y-auto rounded-2xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h1 id="import-result-title" className="text-lg font-bold">
+                整合包导入提示：{importResult.versionId}
+              </h1>
+              <button
+                type="button"
+                onClick={() => closeNativeDialog(importResultDialogRef.current)}
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 flex flex-col gap-3 text-xs">
+              <p className="text-[var(--text-secondary)]">
+                核心版本与 {importResult.installedFiles} 个文件已就绪，以下条目需要你留意或手动放入 mods 目录：
+              </p>
+
+              {importResult.manualFiles.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="font-semibold text-amber-300">
+                    需手动下载的 Mod（{importResult.manualFiles.length}）
+                  </div>
+                  <div className="scroller max-h-48 overflow-y-auto rounded-xl bg-black/25 p-2.5">
+                    {importResult.manualFiles.map((f, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between gap-2 border-b border-white/5 py-1.5 last:border-0"
+                      >
+                        <span className="truncate font-mono text-[11px]">
+                          {f.fileName || `Project #${f.projectId} / File #${f.fileId}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => api.openExternalUrl(f.url)}
+                          className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--accent)] hover:underline"
+                        >
+                          打开下载页
+                          <ExternalLink className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {importResult.failedFiles.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="font-semibold text-rose-300">
+                    下载失败的文件（{importResult.failedFiles.length}）
+                  </div>
+                  <div className="scroller max-h-40 overflow-y-auto rounded-xl bg-black/25 p-2.5">
+                    {importResult.failedFiles.map((f, i) => (
+                      <div key={i} className="border-b border-white/5 py-1.5 last:border-0">
+                        <div className="font-mono text-[11px]">{f.displayName}</div>
+                        <div className="text-[10px] text-rose-300">{f.reason}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetDir = `${getGameDir(importResult.versionId)}\\mods`;
+                  api.openPathInExplorer(targetDir);
+                }}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium"
+              >
+                打开 Mods 目录
+              </button>
+              <button
+                type="button"
+                onClick={() => closeNativeDialog(importResultDialogRef.current)}
+                className="btn-accent rounded-xl px-5 py-2 text-xs font-semibold"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+      {/* Modpack Export Dialog */}
+      <dialog ref={exportDialogRef} aria-labelledby="export-modpack-title">
+        {exportVer && (
+          <div className="glass-panel rounded-2xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h1 id="export-modpack-title" className="text-lg font-bold">
+                导出为 .mrpack 整合包：{exportVer.id}
+              </h1>
+              <button
+                type="button"
+                onClick={closeExportDialog}
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1.5">
+                  <span className="font-medium text-[var(--text-secondary)]">整合包名称</span>
+                  <input
+                    type="text"
+                    value={exportName}
+                    onChange={(e) => setExportName(e.target.value)}
+                    className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
+                  />
+                </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="font-medium text-[var(--text-secondary)]">整合包版本号</span>
+                  <input
+                    type="text"
+                    value={exportVersion}
+                    onChange={(e) => setExportVersion(e.target.value)}
+                    className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
+                  />
+                </label>
+              </div>
+              <label className="flex flex-col gap-1.5">
+                <span className="font-medium text-[var(--text-secondary)]">简介（可选）</span>
+                <input
+                  type="text"
+                  placeholder="发给朋友的整合包说明..."
+                  value={exportSummary}
+                  onChange={(e) => setExportSummary(e.target.value)}
+                  className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 outline-none"
+                />
+              </label>
+
+              <div>
+                <div className="mb-2 font-medium text-[var(--text-secondary)]">
+                  勾选打包内容（已自动排除存档 saves 与日志 logs）
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {DEFAULT_EXPORT_INCLUDES.map((entry) => (
+                    <label
+                      key={entry}
+                      className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={exportIncludes.includes(entry)}
+                        onChange={() => toggleExportInclude(entry)}
+                      />
+                      <span className="font-mono">{entry}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeExportDialog}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={exporting || !exportName.trim()}
+                onClick={handleConfirmExport}
+                className="btn-accent rounded-xl px-5 py-2 text-xs font-semibold disabled:opacity-50"
+              >
+                {exporting ? '正在导出...' : '选择位置并导出'}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
       {/* Confirm Delete Dialog */}
       <dialog ref={deleteDialogRef} aria-labelledby="delete-version-title">
         {deletingVer && (
