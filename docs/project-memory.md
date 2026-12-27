@@ -99,5 +99,5 @@
 - **可选扩展与打磨**：详见 [roadmap-and-improvements.md](file:///d:/Desktop/ArcMC/docs/roadmap-and-improvements.md)（如 3D 皮肤预览 `skinview3d`、便携模式 `portable.flag`、系统托盘与定制图标、Quilt / OptiFine 加载器等）。
 - **Mojang AppID 白名单**：微软正版登录需等待 Mojang 审核通过后方可使用；白名单通过前可先用离线或外置登录联机游玩。
 - **发布打包与仓库同步**：
-  - 本地打包生产版 `.exe` / 安装包（可配桌面快捷方式免去 `npm run tauri dev`）：在 `BypassSandbox: true` 下运行 `npm run tauri build`。
+  - 默认发布流程（本机直出）：先运行前后端测试，随后在 `BypassSandbox: true` 下执行 `npm run tauri build -- --bundles nsis` 生成 `src-tauri/target/release/bundle/nsis/ArcMC_<ver>_x64-setup.exe`，再用 `gh release create` 上传并发布到 `Rainbow2418/ArcMC`；`.github/workflows/release.yml` 仅保留 `workflow_dispatch` 手动触发备选。
   - 开源仓库同步：当需要把最新本地提交同步到 `Rainbow2418/ArcMC` 时再执行 `git push origin main`。

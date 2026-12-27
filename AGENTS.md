@@ -31,6 +31,7 @@
 - **后端验证**：`cargo test --offline --manifest-path src-tauri/Cargo.toml`（Windows 下因 MSVC `link.exe` 需使用 `BypassSandbox: true`）。
 - **Git 提交**：本地写操作需带 `-c safe.directory=D:/Desktop/ArcMC` 与作者信息，且在 `BypassSandbox: true` 下执行。
 - **离线依赖优先**：优先复用 `src-tauri/Cargo.lock` 中已有离线 crate，避免无必要引入新依赖。
+- **发布流程（本机直出优先）**：发布新版 GitHub Release 时，默认在本地执行 `npm run tauri build -- --bundles nsis` 打出 NSIS 安装包，并通过 `gh release create` 直接上传发布（`.github/workflows/release.yml` 仅保留 `workflow_dispatch` 手动云端备选，不再由 `v*` tag 自动触发）。
 
 ## 5. 关键技术不变量（踩坑防回归清单）
 
