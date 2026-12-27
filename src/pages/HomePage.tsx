@@ -88,8 +88,9 @@ export function HomePage() {
   const canLaunch = Boolean(activeAccount && selectedVersionId);
 
   return (
-    <div className="stagger-children flex min-h-full flex-col gap-4 pb-2">
-      {/* Hero Instance Card + Quick Actions */}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="scroller stagger-children flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-7 pb-4 pt-6">
+        {/* Hero Instance Card + Quick Actions */}
       <section className="glass-card relative overflow-hidden rounded-3xl p-6">
         <div
           className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full opacity-25 blur-3xl"
@@ -269,63 +270,66 @@ export function HomePage() {
           </div>
         </section>
       )}
+      </div>
 
-      {/* Sticky Bottom Launch Dock */}
-      <section className="glass-panel sticky bottom-0 z-20 mt-auto flex flex-col gap-3 rounded-2xl p-4 shadow-2xl md:flex-row md:items-center md:justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="glass-elevated flex min-w-0 flex-1 flex-col justify-center rounded-2xl px-4 py-2">
-            <span className="text-[11px] text-[var(--text-secondary)]">当前启动版本</span>
-            {localVersions.length === 0 ? (
+      {/* Fixed Bottom Launch Dock */}
+      <footer className="shrink-0 px-7 pb-5 pt-2">
+        <section className="glass-panel flex items-center justify-between gap-3 rounded-2xl p-4 shadow-2xl">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="glass-elevated flex min-w-0 flex-1 flex-col justify-center rounded-2xl px-4 py-2">
+              <span className="text-[11px] text-[var(--text-secondary)]">当前启动版本</span>
+              {localVersions.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('download')}
+                  className="mt-0.5 flex items-center gap-1 text-left text-sm font-bold text-[var(--accent)] hover:underline"
+                >
+                  <DownloadCloud className="h-4 w-4" />
+                  暂无版本，点击下载
+                </button>
+              ) : (
+                <select
+                  aria-label="选择启动版本"
+                  value={selectedVersionId}
+                  onChange={(e) => updateConfig({ ...config, selectedVersion: e.target.value })}
+                  className="mt-0.5 bg-transparent text-sm font-bold outline-none"
+                >
+                  {localVersions.map((v) => (
+                    <option
+                      key={v.id}
+                      value={v.id}
+                      className="bg-[rgb(var(--surface-elevated-rgb))] text-[var(--text-primary)]"
+                    >
+                      {v.id} ({v.loaderKind})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {!activeAccount && (
               <button
                 type="button"
-                onClick={() => setActiveTab('download')}
-                className="mt-0.5 flex items-center gap-1 text-left text-sm font-bold text-[var(--accent)] hover:underline"
+                onClick={() => setActiveTab('accounts')}
+                className="flex shrink-0 items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
               >
-                <DownloadCloud className="h-4 w-4" />
-                暂无版本，点击下载
+                <UserCircle2 className="h-4 w-4 text-[var(--accent)]" />
+                <span>未登录账号，点此添加</span>
               </button>
-            ) : (
-              <select
-                aria-label="选择启动版本"
-                value={selectedVersionId}
-                onChange={(e) => updateConfig({ ...config, selectedVersion: e.target.value })}
-                className="mt-0.5 bg-transparent text-sm font-bold outline-none"
-              >
-                {localVersions.map((v) => (
-                  <option
-                    key={v.id}
-                    value={v.id}
-                    className="bg-[rgb(var(--surface-elevated-rgb))] text-[var(--text-primary)]"
-                  >
-                    {v.id} ({v.loaderKind})
-                  </option>
-                ))}
-              </select>
             )}
           </div>
 
-          {!activeAccount && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('accounts')}
-              className="flex shrink-0 items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
-            >
-              <UserCircle2 className="h-4 w-4 text-[var(--accent)]" />
-              <span>未登录账号，点此添加</span>
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          disabled={!canLaunch}
-          onClick={() => selectedVersion && launchVersion(selectedVersion.id)}
-          className="btn-accent btn-launch flex h-12 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl px-8 text-base font-bold tracking-wide"
-        >
-          <Play className="h-5 w-5 fill-current" />
-          <span>启动 Minecraft</span>
-        </button>
-      </section>
+          <button
+            type="button"
+            disabled={!canLaunch}
+            onClick={() => selectedVersion && launchVersion(selectedVersion.id)}
+            className="btn-accent btn-launch flex h-12 min-w-[200px] shrink-0 items-center justify-center gap-2.5 rounded-2xl px-8 text-base font-bold tracking-wide"
+          >
+            <Play className="h-5 w-5 fill-current" />
+            <span>启动 Minecraft</span>
+          </button>
+        </section>
+      </footer>
     </div>
   );
 }

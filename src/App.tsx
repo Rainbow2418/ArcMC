@@ -80,8 +80,21 @@ function LauncherShell() {
 
       <div className="relative z-10 flex min-h-0 flex-1">
         <Sidebar />
-        <main className="scroller min-w-0 flex-1 overflow-y-auto px-7 py-6">
-          <div key={activeTab} className="page-enter min-h-full">
+        <main
+          className={
+            activeTab === 'home'
+              ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+              : 'scroller min-w-0 flex-1 overflow-y-auto px-7 py-6'
+          }
+        >
+          <div
+            key={activeTab}
+            className={
+              activeTab === 'home'
+                ? 'page-enter flex min-h-0 flex-1 flex-col'
+                : 'page-enter min-h-full'
+            }
+          >
             {activeTab === 'home' && <HomePage />}
             {activeTab === 'instances' && <InstancesPage />}
             {activeTab === 'download' && <DownloadPage onInstall={startInstallVersion} />}
