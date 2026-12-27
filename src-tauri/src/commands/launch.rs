@@ -4,7 +4,7 @@ use crate::commands::AppState;
 use crate::config::models::{
     merge_launch_options, AccountKind, InstanceOverride, PostLaunchAction,
 };
-use crate::config::probe_host_memory;
+use crate::config::{probe_host_memory, ConfigManager};
 use crate::config::secrets::AccountSecret;
 use crate::crash::{analyze_crash, find_latest_report, CrashAnalysis, CrashInput};
 use crate::download::DownloadPool;
@@ -20,7 +20,33 @@ use crate::minecraft::manifest::resolve_version;
 use chrono::Utc;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+fn record_instance_launch(config_mutex: &Mutex<ConfigManager>, version_id: &str, now_ts: i64) {
+    if let Ok(mut guard) = config_mutex.lock() {
+        let mut cfg = guard.get();
+        let entry = cfg.instance_stats.entry(version_id.to_string()).or_default();
+        entry.launch_count = entry.launch_count.saturating_add(1);
+        entry.last_played_at = Some(now_ts);
+        let _ = guard.save(cfg);
+    }
+}
+
+fn record_instance_playtime(
+    config_mutex: &Mutex<ConfigManager>,
+    version_id: &str,
+    elapsed_secs: u64,
+    ended_ts: i64,
+) {
+    if let Ok(mut guard) = config_mutex.lock() {
+        let mut cfg = guard.get();
+        let entry = cfg.instance_stats.entry(version_id.to_string()).or_default();
+        entry.total_play_seconds = entry.total_play_seconds.saturating_add(elapsed_secs);
+        entry.last_played_at = Some(ended_ts);
+        let _ = guard.save(cfg);
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -346,6 +372,8 @@ pub async fn launch_game(
     };
     let app_log = app.clone();
     let app_exit = app.clone();
+    let version_id_launch = version_id.clone();
+    let version_id_exit = version_id.clone();
 
     let info = state
         .processes
@@ -357,6 +385,16 @@ pub async fn launch_game(
                 let _ = app_log.emit("game://log", ev);
             },
             move |mut details| {
+                let elapsed_secs = details
+                    .started_at
+                    .elapsed()
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let ended_ts = Utc::now().timestamp();
+                if let Some(st) = app_exit.try_state::<AppState>() {
+                    record_instance_playtime(&st.config, &version_id_exit, elapsed_secs, ended_ts);
+                }
+
                 if post_launch == PostLaunchAction::HideUntilExit {
                     if let Some(win) = app_exit.get_webview_window("main") {
                         let _ = win.show();
@@ -389,6 +427,8 @@ pub async fn launch_game(
             },
         )
         .await?;
+
+    record_instance_launch(&state.config, &version_id_launch, Utc::now().timestamp());
 
     if let Some(win) = app.get_webview_window("main") {
         match post_launch {
@@ -468,4 +508,33 @@ pub async fn analyze_latest_crash(
     })
     .await
     .map_err(|e| LauncherError::Internal(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn record_launch_and_playtime_persists_across_sessions() {
+        let dir = tempdir().expect("tempdir");
+        let mgr = ConfigManager::load(dir.path().to_path_buf()).expect("config init");
+        let mutex = Mutex::new(mgr);
+
+        record_instance_launch(&mutex, "1.20.1-Fabric", 1000);
+        record_instance_playtime(&mutex, "1.20.1-Fabric", 125, 1125);
+        record_instance_launch(&mutex, "1.20.1-Fabric", 2000);
+        record_instance_playtime(&mutex, "1.20.1-Fabric", 75, 2075);
+
+        let reloaded = ConfigManager::load(dir.path().to_path_buf()).expect("reload");
+        let stats = reloaded
+            .get()
+            .instance_stats
+            .get("1.20.1-Fabric")
+            .cloned()
+            .expect("instance stats present");
+        assert_eq!(stats.launch_count, 2);
+        assert_eq!(stats.total_play_seconds, 200);
+        assert_eq!(stats.last_played_at, Some(2075));
+    }
 }

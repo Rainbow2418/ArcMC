@@ -69,6 +69,7 @@ const FALLBACK_CONFIG: AppConfig = {
   },
   multiplayerCustomNodes: [],
   instanceOverrides: {},
+  instanceStats: {},
 };
 
 interface AppStoreValue {
@@ -206,6 +207,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [pushToast]);
 
+  const syncInstanceStatsFromBackend = useCallback(() => {
+    if (!isTauriRuntime() || typeof api.getConfig !== 'function') return;
+    api
+      .getConfig()
+      .then((fresh) => {
+        setConfig((prev) => ({
+          ...prev,
+          instanceStats: fresh.instanceStats ?? {},
+        }));
+      })
+      .catch(() => {});
+  }, []);
+
   // Initial bootstrap + Tauri event subscriptions
   useEffect(() => {
     if (!isTauriRuntime()) {
@@ -283,6 +297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const u3 = await api.onGameExit((ev) => {
         setRunningGames((prev) => prev.filter((r) => r.instanceId !== ev.instanceId));
         setLastExit(ev);
+        syncInstanceStatsFromBackend();
         if (ev.crashed) {
           pushToast(
             'error',
@@ -361,7 +376,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubLog?.();
       unsubExit?.();
     };
-  }, [pushToast, refreshJavas]);
+  }, [pushToast, refreshJavas, syncInstanceStatsFromBackend]);
 
   const updateConfig = useCallback(
     async (next: AppConfig) => {
@@ -607,6 +622,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await api.launchGame(versionId, overrideServerAddress);
         setRunningGames((prev) => [...prev, res.instance]);
+        syncInstanceStatsFromBackend();
         if (res.javaWarning) {
           pushToast('info', `Java 兼容提示：${res.javaWarning}`);
         }
@@ -616,7 +632,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast('error', formatError(e));
       }
     },
-    [pushToast],
+    [pushToast, syncInstanceStatsFromBackend],
   );
 
   const killRunningGame = useCallback(

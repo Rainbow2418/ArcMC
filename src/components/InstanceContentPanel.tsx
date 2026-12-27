@@ -96,6 +96,10 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updates, setUpdates] = useState<Record<string, ContentUpdateCandidate>>({});
   const [updatingFile, setUpdatingFile] = useState<string | null>(null);
+  const [updatingAll, setUpdatingAll] = useState(false);
+  const [updateAllProgress, setUpdateAllProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
 
   const [source, setSource] = useState<RemoteContentSource>('modrinth');
   const [sortBy, setSortBy] = useState<RemoteSortBy>('downloads');
@@ -361,6 +365,51 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
     }
   };
 
+  const handleApplyAllUpdates = async () => {
+    const candidates = Object.values(updates);
+    if (candidates.length === 0 || updatingAll) return;
+
+    setUpdatingAll(true);
+    setUpdateAllProgress({ done: 0, total: candidates.length });
+    let succeeded = 0;
+    let failed = 0;
+
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      setUpdatingFile(candidate.localFileName);
+      try {
+        await api.applyContentUpdate({
+          versionId: version.id,
+          kind,
+          candidate,
+        });
+        succeeded += 1;
+        setUpdates((prev) => {
+          const copy = { ...prev };
+          delete copy[candidate.localFileName];
+          return copy;
+        });
+      } catch {
+        failed += 1;
+      } finally {
+        setUpdateAllProgress({ done: i + 1, total: candidates.length });
+      }
+    }
+
+    setUpdatingFile(null);
+    setUpdatingAll(false);
+    setUpdateAllProgress(null);
+
+    if (succeeded > 0) {
+      await refreshLocal();
+    }
+    if (failed === 0) {
+      pushToast('success', `已批量更新 ${succeeded} 个项目`);
+    } else {
+      pushToast('info', `批量更新完成：成功 ${succeeded} 个，失败 ${failed} 个`);
+    }
+  };
+
   const handleSearch = async () => {
     await runRemoteSearch({ offset: 0, append: false });
   };
@@ -464,7 +513,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
       {upd && (
         <button
           type="button"
-          disabled={updatingFile === item.fileName}
+          disabled={updatingAll || updatingFile === item.fileName}
           onClick={() => handleApplyUpdate(upd)}
           className="btn-accent whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold"
         >
@@ -668,10 +717,27 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
               已安装 {currentTabMeta.label}（{localItems.length}）
             </h2>
             <div className="flex items-center gap-1.5">
+              {Object.keys(updates).length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleApplyAllUpdates}
+                  disabled={updatingAll || checkingUpdates || Boolean(updatingFile)}
+                  className="btn-accent flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+                >
+                  {updatingAll ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ArrowUpCircle className="h-3.5 w-3.5" />
+                  )}
+                  {updatingAll && updateAllProgress
+                    ? `更新中 (${updateAllProgress.done}/${updateAllProgress.total})...`
+                    : `一键更新全部 (${Object.keys(updates).length})`}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleCheckUpdates}
-                disabled={checkingUpdates || localItems.length === 0}
+                disabled={checkingUpdates || updatingAll || localItems.length === 0}
                 className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:border-[var(--accent)] disabled:opacity-50"
               >
                 <ArrowUpCircle className={`h-3.5 w-3.5 ${checkingUpdates ? 'animate-spin' : ''}`} />

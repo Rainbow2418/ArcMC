@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Clock,
   Cpu,
   Download,
   DownloadCloud,
@@ -17,6 +18,7 @@ import { useEffect, useState } from 'react';
 import { api, isTauriRuntime } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
 import type { JavaMatchResult } from '../types/launcher';
+import { formatLastPlayed, formatPlaytime } from '../utils/playtime';
 
 export function HomePage() {
   const {
@@ -42,6 +44,7 @@ export function HomePage() {
       ? config.selectedVersion
       : localVersions[0]?.id ?? '';
   const selectedVersion = localVersions.find((v) => v.id === selectedVersionId);
+  const selectedStats = selectedVersion ? config.instanceStats?.[selectedVersion.id] : undefined;
   const [javaMatch, setJavaMatch] = useState<JavaMatchResult | null>(null);
 
   useEffect(() => {
@@ -109,6 +112,16 @@ export function HomePage() {
                   }`
                 : '尚未安装本地版本，可在「版本下载」获取或前往「版本管理」导入整合包。'}
             </p>
+            {selectedStats && (selectedStats.launchCount > 0 || selectedStats.totalPlaySeconds > 0) && (
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1 rounded-md bg-white/5 px-2 py-0.5">
+                  <Clock className="h-3 w-3 text-[var(--accent)]" />
+                  累计游玩 {formatPlaytime(selectedStats.totalPlaySeconds)}
+                </span>
+                <span>最近游玩 {formatLastPlayed(selectedStats.lastPlayedAt)}</span>
+                <span>· 启动 {selectedStats.launchCount} 次</span>
+              </div>
+            )}
           </div>
 
           {/* 4-Item Quick Actions */}

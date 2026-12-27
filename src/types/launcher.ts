@@ -85,6 +85,12 @@ export interface ThemeConfig {
   surfaceAlpha: number;
 }
 
+export interface InstanceStats {
+  totalPlaySeconds: number;
+  lastPlayedAt?: number | null;
+  launchCount: number;
+}
+
 export interface AppConfig {
   minecraftDir: string;
   versionIsolation: boolean;
@@ -100,6 +106,7 @@ export interface AppConfig {
   launch: LaunchOptions;
   multiplayerCustomNodes?: string[];
   instanceOverrides: Record<string, InstanceOverride>;
+  instanceStats?: Record<string, InstanceStats>;
 }
 
 export interface HostMemoryInfo {

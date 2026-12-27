@@ -21,6 +21,7 @@
   7. **UI 布局重构与细节打磨**：`Sidebar` 窄边分组导航（`游戏与联机` / `外观与设置` + 实时状态徽章）、`HomePage` 仪表盘与快捷操作、`InstanceContentPanel` 全宽分段视图（`已安装` / `在线市场`）、`SettingsPage` 四标签页（`常规与目录` / `Java 与内存` / `窗口与启动` / `网络与密钥`）与深链跳转、双滑块内存范围条（`MemoryRangeSlider`）、Tailwind v4 `@layer components` 悬停高亮修复。
   8. **桌面端动效与微交互系统**：基于合成器友好的 `opacity` / `transform` / `translate` 与 `@starting-style` + `transition-behavior: allow-discrete` 实现页面切换入场、子标签切换、首页交错入场、侧边栏激活指示条、启动按钮光泽扫光、弹窗与右滑抽屉（支持 Esc/点击遮罩关闭）进出场、Toast 弹出以及下载进度条动态扫光，并完整支持 `prefers-reduced-motion`。
   9. **资源管理器风格「查看」详细度切换**：在「版本下载」、本地「已安装内容」与「在线市场」接入 `ViewModeMenu`（紧凑列表 / 平铺 / 详细信息 / 大图标 / 内容详览等），按视图独立持久化至 `localStorage`。
+  10. **Mod 一键批量更新、实例游玩时长统计与 CI/Release 流水线**：内容管理检测更新后支持「一键更新全部」顺序批量升级；后端自动记录各实例的 `totalPlaySeconds`、`lastPlayedAt`、`launchCount` 至 `config.json` 并在首页与版本管理卡片展示；`.github/workflows/{ci,release}.yml` 提供 Windows 自动测试与 tag 触发的 Tauri 安装包构建发布。
 
 ---
 

@@ -234,4 +234,113 @@ describe('InstanceContentPanel', () => {
     expect(localRow?.className).toContain('grid-cols-[minmax(0,1fr)_100px_180px_96px]');
     expect(localHeader?.className).not.toContain('_auto]');
   });
+
+  it('batch updates all detected mod updates sequentially', async () => {
+    mockApplyUpdate.mockClear();
+    mockGetZhDictStatus.mockResolvedValue({
+      entryCount: 32000,
+      source: 'community',
+      updatedAt: 1798360000,
+      syncing: false,
+    });
+    mockListLocal.mockResolvedValue([
+      {
+        fileName: 'sodium-0.6.5.jar',
+        displayName: 'Sodium',
+        zhTitle: '钠',
+        version: '0.6.5',
+        modId: 'sodium',
+        description: 'Fast renderer',
+        enabled: true,
+        sizeBytes: 102400,
+        sha1: 'a',
+        sha512: 'b',
+        modifiedAt: 0,
+      },
+      {
+        fileName: 'lithium-0.13.0.jar',
+        displayName: 'Lithium',
+        zhTitle: '锂',
+        version: '0.13.0',
+        modId: 'lithium',
+        description: 'Logic optimizer',
+        enabled: true,
+        sizeBytes: 80000,
+        sha1: 'c',
+        sha512: 'd',
+        modifiedAt: 0,
+      },
+    ]);
+    mockSearchRemote.mockResolvedValue([]);
+    mockCheckUpdates.mockResolvedValue([
+      {
+        localFileName: 'sodium-0.6.5.jar',
+        projectId: 'AANobbMI',
+        latestVersionId: 'ver-sod-new',
+        latestVersionNumber: '0.6.6',
+        latestFileName: 'sodium-0.6.6.jar',
+        downloadUrl: 'https://cdn.modrinth.com/sodium-0.6.6.jar',
+        sha512: 'new512',
+        sha1: 'new1',
+        fileSize: 105000,
+      },
+      {
+        localFileName: 'lithium-0.13.0.jar',
+        projectId: 'gvQqBUqZ',
+        latestVersionId: 'ver-lith-new',
+        latestVersionNumber: '0.14.0',
+        latestFileName: 'lithium-0.14.0.jar',
+        downloadUrl: 'https://cdn.modrinth.com/lithium-0.14.0.jar',
+        sha512: 'lith512',
+        sha1: 'lith1',
+        fileSize: 82000,
+      },
+    ]);
+    mockApplyUpdate
+      .mockResolvedValueOnce('sodium-0.6.6.jar')
+      .mockResolvedValueOnce('lithium-0.14.0.jar');
+
+    render(
+      <InstanceContentPanel
+        version={{
+          id: '1.21.4-Fabric',
+          mcVersion: '1.21.4',
+          loaderKind: 'fabric',
+          requiredJavaMajor: 21,
+          hasJar: true,
+        }}
+        gameDir="C:\mc\versions\1.21.4-Fabric"
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('钠')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /检查更新/i }));
+
+    const batchBtn = await screen.findByRole('button', { name: /一键更新全部 \(2\)/i });
+    fireEvent.click(batchBtn);
+
+    await waitFor(() => {
+      expect(mockApplyUpdate).toHaveBeenCalledTimes(2);
+    });
+    expect(mockApplyUpdate).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        versionId: '1.21.4-Fabric',
+        kind: 'mod',
+        candidate: expect.objectContaining({ localFileName: 'sodium-0.6.5.jar' }),
+      }),
+    );
+    expect(mockApplyUpdate).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        versionId: '1.21.4-Fabric',
+        kind: 'mod',
+        candidate: expect.objectContaining({ localFileName: 'lithium-0.13.0.jar' }),
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /一键更新全部/i })).not.toBeInTheDocument();
+    });
+  });
 });

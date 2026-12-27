@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Archive,
+  Clock,
   ExternalLink,
   FolderOpen,
   Package,
@@ -15,6 +16,7 @@ import { useRef, useState } from 'react';
 import { api, formatError } from '../api/tauri';
 import { InstanceContentPanel } from '../components/InstanceContentPanel';
 import { useAppStore } from '../store/appStore';
+import { formatLastPlayed, formatPlaytime } from '../utils/playtime';
 import type {
   InstanceOverride,
   IsolationMode,
@@ -353,6 +355,7 @@ export function InstancesPage() {
             const isolated = effectiveIsolation(v.id);
             const javaMatch = hasMatchedJava(v);
             const gameDir = getGameDir(v.id);
+            const stats = config.instanceStats?.[v.id];
 
             return (
               <div
@@ -383,6 +386,16 @@ export function InstancesPage() {
                           需 Java {v.requiredJavaMajor}
                         </span>
                       </div>
+                      {stats && (stats.launchCount > 0 || stats.totalPlaySeconds > 0) && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3 text-[var(--accent)]" />
+                            {formatPlaytime(stats.totalPlaySeconds)}
+                          </span>
+                          <span>· 最近 {formatLastPlayed(stats.lastPlayedAt)}</span>
+                          <span>· {stats.launchCount} 次启动</span>
+                        </div>
+                      )}
                     </div>
 
                     <button

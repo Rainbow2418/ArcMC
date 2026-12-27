@@ -236,6 +236,14 @@ impl Default for ThemeConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct InstanceStats {
+    pub total_play_seconds: u64,
+    pub last_played_at: Option<i64>,
+    pub launch_count: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -255,6 +263,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub multiplayer_custom_nodes: Vec<String>,
     pub instance_overrides: HashMap<String, InstanceOverride>,
+    #[serde(default)]
+    pub instance_stats: HashMap<String, InstanceStats>,
 }
 
 pub fn default_minecraft_dir() -> PathBuf {
@@ -288,6 +298,7 @@ impl Default for AppConfig {
             launch: LaunchOptions::default(),
             multiplayer_custom_nodes: Vec::new(),
             instance_overrides: HashMap::new(),
+            instance_stats: HashMap::new(),
         }
     }
 }
@@ -366,5 +377,43 @@ mod tests {
         assert_eq!(merged.custom_env.get("A").map(String::as_str), Some("1"));
         assert_eq!(merged.custom_env.get("B").map(String::as_str), Some("9"));
         assert_eq!(merged.custom_env.get("C").map(String::as_str), Some("3"));
+    }
+
+    #[test]
+    fn instance_stats_serializes_camel_case_and_defaults_on_legacy_config() {
+        let stats = InstanceStats {
+            total_play_seconds: 3725,
+            last_played_at: Some(1798386000),
+            launch_count: 4,
+        };
+        let json = serde_json::to_value(&stats).expect("serialize stats");
+        assert_eq!(json["totalPlaySeconds"], 3725);
+        assert_eq!(json["lastPlayedAt"], 1798386000);
+        assert_eq!(json["launchCount"], 4);
+
+        let cfg_json = serde_json::json!({
+            "minecraftDir": "C:\\mc",
+            "versionIsolation": true,
+            "selectedVersion": null,
+            "activeAccountId": null,
+            "accounts": [],
+            "download": { "source": "bmclapi", "concurrency": 32, "maxRetries": 3 },
+            "java": { "autoSelect": true, "customJavaPath": null, "extraJavaPaths": [] },
+            "memory": { "autoAllocate": true, "minMb": 1024, "maxMb": 4096, "extraJvmArgs": "" },
+            "microsoft": { "clientId": "", "oauthMode": "deviceCode", "redirectUri": "http://127.0.0.1:25566/callback" },
+            "postLaunch": "keepOpen",
+            "theme": {
+                "presetId": "midnight",
+                "mode": "dark",
+                "accentColor": "#38bdf8",
+                "backgroundImage": null,
+                "backgroundBlur": 12,
+                "backgroundDim": 0.55,
+                "surfaceAlpha": 0.78
+            },
+            "instanceOverrides": {}
+        });
+        let cfg: AppConfig = serde_json::from_value(cfg_json).expect("legacy config without instanceStats");
+        assert!(cfg.instance_stats.is_empty());
     }
 }
