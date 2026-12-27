@@ -52,13 +52,10 @@ jobs:
             - **推荐下载**：`*-setup.exe`（NSIS 安装包，支持应用内「检查更新」一键下载覆盖升级）
             - **备选下载**：`*.msi`（Windows Installer 安装包）
 
-            ### 本版本亮点
-            - 在线整合包市场（Modrinth / CurseForge 检索与一键隔离安装）
-            - 常用服务器卡片（原生 Minecraft SLP 实时测速与一键进服）
-            - 3D Minecraft 皮肤与披风预览（支持拖拽旋转）
-            - Windows 系统托盘常驻与实例桌面快捷方式（`--launch`）
-            - 应用内 GitHub Release 检查更新与一键下载安装
-            - Mod 一键批量更新、实例游玩时长统计与桌面端 UI 布局优化
+            ### 本版本更新
+            - 修复 Windows 启动扫描本机 Java 时误触失效 `Oracle\Java\javapath` 代理导致弹出 `Error: could not find java.dll` 并阻塞识别的问题
+            - 修复 3D 角色预览中 Alex 纤细手臂贴图 UV 宽度缺口造成的黑色条纹，重绘 Steve / Alex 默认皮肤细节与 3/4 正面视角
+            - 优化账号管理页双栏断点（默认窗口宽度下左侧 3D 舞台与右侧账号列表并排展示）
 
             > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
           releaseDraft: false
