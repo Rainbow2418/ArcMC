@@ -43,9 +43,6 @@ export function TitleBar() {
           MC
         </div>
         <span className="text-sm font-semibold tracking-wide">MC Launcher</span>
-        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-          Tauri v2
-        </span>
       </div>
 
       <div className="flex items-center gap-1.5">

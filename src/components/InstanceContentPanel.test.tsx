@@ -151,7 +151,6 @@ describe('InstanceContentPanel', () => {
 
     expect(await screen.findByText('钠')).toBeInTheDocument();
     expect(screen.getByText('Sodium')).toBeInTheDocument();
-    expect(await screen.findByText(/中文词库 32,000 条/)).toBeInTheDocument();
 
     // Check updates and apply update
     fireEvent.click(screen.getByRole('button', { name: /检查更新/i }));
@@ -167,6 +166,10 @@ describe('InstanceContentPanel', () => {
     await waitFor(() => {
       expect(mockToggle).toHaveBeenCalledWith('1.21.4-Fabric', 'mod', 'sodium-0.6.5.jar', false);
     });
+
+    // Switch to Online Market full-width view
+    fireEvent.click(screen.getByRole('button', { name: /在线市场/i }));
+    expect(await screen.findByText(/中文词库 32,000 条/)).toBeInTheDocument();
 
     // Switch ranking pills (热度排行 / 最新模组)
     fireEvent.click(screen.getByRole('button', { name: /热度排行/i }));

@@ -405,3 +405,5 @@ export type NavTab =
   | 'accounts'
   | 'theme'
   | 'settings';
+
+export type SettingsTab = 'general' | 'java' | 'launch' | 'network';

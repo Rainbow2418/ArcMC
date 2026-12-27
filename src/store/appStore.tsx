@@ -15,6 +15,7 @@ import type {
   MultiplayerStatus,
   NavTab,
   RunningInstanceInfo,
+  SettingsTab,
   ThemeConfig,
 } from '../types/launcher';
 
@@ -75,6 +76,8 @@ interface AppStoreValue {
   loading: boolean;
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  settingsTab: SettingsTab;
+  setSettingsTab: (tab: SettingsTab) => void;
   hostMemory: HostMemoryInfo;
   javas: JavaInstallation[];
   scanningJava: boolean;
@@ -128,6 +131,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<AppConfig>(FALLBACK_CONFIG);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [hostMemory, setHostMemory] = useState<HostMemoryInfo>({
     totalMb: 16384,
     availableMb: 10240,
@@ -726,6 +730,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loading,
         activeTab,
         setActiveTab,
+        settingsTab,
+        setSettingsTab,
         hostMemory,
         javas,
         scanningJava,

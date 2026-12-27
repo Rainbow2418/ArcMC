@@ -19,6 +19,7 @@ export function ConsoleDrawer() {
     consoleDrawerOpen,
     setConsoleDrawerOpen,
     setActiveTab,
+    setSettingsTab,
     openContentManager,
     analyzeLatestCrash,
     gameLogs,
@@ -66,6 +67,7 @@ export function ConsoleDrawer() {
 
   const handleQuickAction = (action: string) => {
     if (action === 'open_settings_java' || action === 'open_settings_memory') {
+      setSettingsTab?.('java');
       setActiveTab('settings');
       setConsoleDrawerOpen(false);
     } else if (action === 'open_mods') {

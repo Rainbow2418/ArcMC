@@ -3,9 +3,12 @@ import {
   Cpu,
   Download,
   DownloadCloud,
+  FolderOpen,
   HardDrive,
   Layers,
+  Package,
   Play,
+  Radio,
   Square,
   Terminal,
   UserCircle2,
@@ -26,7 +29,10 @@ export function HomePage() {
     launchVersion,
     killRunningGame,
     startDownloadJava,
+    openContentManager,
+    isMultiplayerActive,
     setActiveTab,
+    setSettingsTab,
     setConsoleDrawerOpen,
   } = useAppStore();
 
@@ -69,54 +75,142 @@ export function HomePage() {
     return config.versionIsolation;
   })();
 
+  const effectiveGameDir =
+    selectedVersion && effectiveIsolation
+      ? `${config.minecraftDir}\\versions\\${selectedVersion.id}`
+      : config.minecraftDir;
+
   const canLaunch = Boolean(activeAccount && selectedVersionId);
 
   return (
-    <div className="flex h-full flex-col justify-between gap-6 pb-4">
-      {/* Instance Overview Banner */}
-      <section className="glass-card relative overflow-hidden rounded-3xl p-8">
+    <div className="flex min-h-full flex-col gap-5 pb-4">
+      {/* Hero Instance Card + Quick Actions */}
+      <section className="glass-card relative overflow-hidden rounded-3xl p-7">
         <div
           className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full opacity-25 blur-3xl"
           style={{ background: 'var(--accent)' }}
         />
-        <div className="relative z-10 flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-3xl font-extrabold tracking-tight">
-              {selectedVersion ? selectedVersion.id : 'Minecraft 启动台'}
-            </h1>
-            {selectedVersion && (
-              <span className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold uppercase text-[var(--accent)]">
-                {selectedVersion.loaderKind}
-              </span>
-            )}
+        <div className="relative z-10 flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-3xl font-extrabold tracking-tight">
+                {selectedVersion ? selectedVersion.id : 'Minecraft 启动台'}
+              </h1>
+              {selectedVersion && (
+                <span className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold uppercase text-[var(--accent)]">
+                  {selectedVersion.loaderKind}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {selectedVersion
+                ? `MC ${selectedVersion.mcVersion} · 需 Java ${selectedVersion.requiredJavaMajor} · ${
+                    effectiveIsolation ? '独立隔离目录' : '共享游戏目录'
+                  }`
+                : '尚未安装本地版本，可在「版本下载」获取或前往「版本管理」导入整合包。'}
+            </p>
           </div>
-          <p className="text-sm text-[var(--text-secondary)]">
-            {selectedVersion
-              ? `MC ${selectedVersion.mcVersion} · 需 Java ${selectedVersion.requiredJavaMajor} · ${
-                  effectiveIsolation ? '独立隔离目录' : '共享游戏目录'
-                }`
-              : '尚未安装本地版本，可在「版本下载」获取或前往「版本管理」导入整合包。'}
-          </p>
 
-          <div className="mt-3 flex flex-wrap gap-3 text-xs">
-            <div className="glass-elevated flex items-center gap-2 rounded-xl px-3.5 py-2">
-              <Cpu className="h-4 w-4 text-[var(--accent)]" />
-              <span>
-                本机 Java：{javas.length > 0 ? `已检测到 ${javas.length} 个` : '未检测到'}
-              </span>
-            </div>
-            <div className="glass-elevated flex items-center gap-2 rounded-xl px-3.5 py-2">
-              <HardDrive className="h-4 w-4 text-[var(--accent)]" />
-              <span>
-                分配内存：{config.memory.autoAllocate ? '自动' : '手动'} {effectiveMaxMem} MB
-              </span>
-            </div>
-            <div className="glass-elevated flex items-center gap-2 rounded-xl px-3.5 py-2">
-              <Layers className="h-4 w-4 text-[var(--accent)]" />
-              <span>版本隔离：{effectiveIsolation ? '独立隔离' : '共享目录'}</span>
-            </div>
+          {/* 4-Item Quick Actions */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <button
+              type="button"
+              disabled={!selectedVersion}
+              onClick={() => selectedVersion && openContentManager(selectedVersion.id)}
+              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Package className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">Mod 与光影</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => api.openPathInExplorer(effectiveGameDir)}
+              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)]"
+            >
+              <FolderOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">打开游戏目录</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('multiplayer')}
+              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)]"
+            >
+              <Radio className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="flex-1 truncate">多人联机</span>
+              {isMultiplayerActive && (
+                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('download')}
+              className="glass-elevated flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition hover:border-[var(--accent)]"
+            >
+              <DownloadCloud className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">版本下载</span>
+            </button>
           </div>
         </div>
+      </section>
+
+      {/* Interactive Environment Summary Strip */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsTab?.('java');
+            setActiveTab('settings');
+          }}
+          className="glass-card flex items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent)]"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+            <Cpu className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-[var(--text-secondary)]">本机 Java 环境</div>
+            <div className="truncate text-xs font-semibold">
+              {javas.length > 0 ? `已检测到 ${javas.length} 个运行时` : '未检测到（点此配置）'}
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsTab?.('java');
+            setActiveTab('settings');
+          }}
+          className="glass-card flex items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent)]"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+            <HardDrive className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-[var(--text-secondary)]">最大分配内存</div>
+            <div className="truncate text-xs font-semibold">
+              {config.memory.autoAllocate ? '自动安全分配' : '手动上限'} · {effectiveMaxMem} MB
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('instances')}
+          className="glass-card flex items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent)]"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+            <Layers className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-[var(--text-secondary)]">版本隔离策略</div>
+            <div className="truncate text-xs font-semibold">
+              {effectiveIsolation ? '独立隔离（推荐）' : '共享 .minecraft 目录'}
+            </div>
+          </div>
+        </button>
       </section>
 
       {/* Java Compatibility Warning */}
@@ -169,27 +263,11 @@ export function HomePage() {
         </section>
       )}
 
-      {/* Launch Dock */}
-      <section className="glass-card flex flex-col gap-4 rounded-3xl p-6 md:flex-row md:items-center md:justify-between">
-        <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
-          {/* Active Account */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('accounts')}
-            className="glass-elevated flex items-center gap-3 rounded-2xl p-3.5 text-left transition hover:border-[var(--accent)]"
-          >
-            <UserCircle2 className="h-8 w-8 shrink-0 text-[var(--accent)]" />
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] text-[var(--text-secondary)]">当前账号</div>
-              <div className="truncate text-sm font-bold">
-                {activeAccount ? activeAccount.username : '未选择账号（点击添加）'}
-              </div>
-            </div>
-          </button>
-
-          {/* Version Picker */}
-          <div className="glass-elevated flex flex-col justify-center rounded-2xl px-3.5 py-2.5">
-            <span className="text-[11px] text-[var(--text-secondary)]">选择启动版本</span>
+      {/* Focused Bottom Launch Dock */}
+      <section className="glass-card mt-auto flex flex-col gap-4 rounded-3xl p-5 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="glass-elevated flex min-w-0 flex-1 flex-col justify-center rounded-2xl px-4 py-2.5">
+            <span className="text-[11px] text-[var(--text-secondary)]">当前启动版本</span>
             {localVersions.length === 0 ? (
               <button
                 type="button"
@@ -218,13 +296,26 @@ export function HomePage() {
               </select>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('accounts')}
+            className={`flex shrink-0 items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition ${
+              activeAccount
+                ? 'border-[var(--border-subtle)] bg-black/10 text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+            }`}
+          >
+            <UserCircle2 className="h-4 w-4 text-[var(--accent)]" />
+            <span>{activeAccount ? `账号：${activeAccount.username}` : '未登录账号，点此添加'}</span>
+          </button>
         </div>
 
         <button
           type="button"
           disabled={!canLaunch}
           onClick={() => selectedVersion && launchVersion(selectedVersion.id)}
-          className="btn-accent flex h-16 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl px-8 text-base font-bold tracking-wide"
+          className="btn-accent flex h-14 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl px-8 text-base font-bold tracking-wide"
         >
           <Play className="h-5 w-5 fill-current" />
           <span>启动 Minecraft</span>

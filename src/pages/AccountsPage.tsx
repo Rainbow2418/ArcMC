@@ -22,7 +22,13 @@ import type {
 type AuthTab = 'official' | 'offline' | 'yggdrasil';
 
 export function AccountsPage() {
-  const { config, replaceConfigLocal, setActiveTab, pushToast } = useAppStore();
+  const {
+    config,
+    replaceConfigLocal,
+    setActiveTab,
+    setSettingsTab,
+    pushToast,
+  } = useAppStore();
   const [authTab, setAuthTab] = useState<AuthTab>('offline');
 
   // Offline state
@@ -216,7 +222,10 @@ export function AccountsPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('settings')}
+                  onClick={() => {
+                    setSettingsTab?.('network');
+                    setActiveTab('settings');
+                  }}
                   className="btn-accent rounded-xl px-4 py-2 text-xs font-semibold"
                 >
                   前往全局设置填写

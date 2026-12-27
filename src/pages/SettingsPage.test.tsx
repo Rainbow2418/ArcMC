@@ -80,6 +80,7 @@ vi.mock('../store/appStore', () => ({
 describe('SettingsPage customEnv textarea editing', () => {
   it('preserves partial lines and trailing newlines while typing before blur', () => {
     render(<SettingsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /窗口与启动/i }));
     const textarea = screen.getByPlaceholderText(/MESA_GL_VERSION_OVERRIDE/i) as HTMLTextAreaElement;
 
     fireEvent.change(textarea, { target: { value: 'FOO' } });
@@ -95,6 +96,7 @@ describe('SettingsPage customEnv textarea editing', () => {
 
   it('adjusts min and max heap memory on a unified dual-thumb slider without crossing', () => {
     render(<SettingsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /Java 与内存/i }));
 
     // Disable autoAllocate to reveal the dual-thumb memory slider
     const autoCheckbox = screen.getByLabelText(/自动分配内存/i);
@@ -124,6 +126,7 @@ describe('SettingsPage customEnv textarea editing', () => {
 
   it('triggers one-click Java runtime download and toggles autoDownload setting', () => {
     render(<SettingsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /Java 与内存/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /下载 Java 21/i }));
     expect(mockStartDownloadJava).toHaveBeenCalledWith(21);

@@ -49,8 +49,9 @@ function formatSize(bytes: number): string {
 }
 
 export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
-  const { pushToast, setActiveTab } = useAppStore();
+  const { pushToast, setActiveTab, setSettingsTab } = useAppStore();
   const [kind, setKind] = useState<ContentKind>('mod');
+  const [viewMode, setViewMode] = useState<'local' | 'remote'>('local');
   const [localItems, setLocalItems] = useState<LocalContentItem[]>([]);
   const [loadingLocal, setLoadingLocal] = useState(false);
   const [localFilter, setLocalFilter] = useState('');
@@ -465,27 +466,56 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
         </div>
       </div>
 
-      {/* Category Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {KIND_TABS.map((tab) => (
+      {/* Category Tabs + View Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {KIND_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setKind(tab.id)}
+              className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                kind === tab.id
+                  ? 'btn-accent'
+                  : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 p-1 text-xs">
           <button
-            key={tab.id}
             type="button"
-            onClick={() => setKind(tab.id)}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-              kind === tab.id
-                ? 'btn-accent'
-                : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+            onClick={() => setViewMode('local')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
+              viewMode === 'local'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {tab.label}
+            <Package className="h-3.5 w-3.5" />
+            <span>已安装 ({localItems.length})</span>
           </button>
-        ))}
+          <button
+            type="button"
+            onClick={() => setViewMode('remote')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
+              viewMode === 'remote'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>在线市场</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        {/* Left Pane: Local Installed Content */}
-        <section className="glass-card flex flex-col gap-3 rounded-2xl p-4">
+      {/* Full-width Local Installed Content */}
+      {viewMode === 'local' && (
+        <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <Package className="h-4 w-4 text-[var(--accent)]" />
@@ -517,21 +547,21 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
             placeholder="筛选本地中文名、英文名或 Mod ID..."
             value={localFilter}
             onChange={(e) => setLocalFilter(e.target.value)}
-            className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+            className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
           />
 
-          <div className="scroller flex max-h-[520px] flex-col gap-2 overflow-y-auto pr-1">
-            {filteredLocal.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-secondary)]">
-                暂无已安装的{currentTabMeta.label}，可在右侧在线搜索下载或点击上方导入本地文件。
-              </div>
-            ) : (
-              filteredLocal.map((item) => {
+          {filteredLocal.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-secondary)]">
+              暂无已安装的{currentTabMeta.label}，可切换至「在线市场」搜索下载或点击上方导入本地文件。
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {filteredLocal.map((item) => {
                 const upd = updates[item.fileName];
                 return (
                   <div
                     key={item.fileName}
-                    className={`flex items-center justify-between gap-3 rounded-xl border p-3 transition ${
+                    className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition ${
                       item.enabled
                         ? 'border-[var(--border-subtle)] bg-white/[0.02]'
                         : 'border-[var(--border-subtle)] bg-black/20 opacity-65'
@@ -599,13 +629,15 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                     </div>
                   </div>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </section>
+      )}
 
-        {/* Right Pane: Online Search (Modrinth / CurseForge) */}
-        <section className="glass-card flex flex-col gap-3 rounded-2xl p-4">
+      {/* Full-width Online Market (Modrinth / CurseForge) */}
+      {viewMode === 'remote' && (
+        <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <Sparkles className="h-4 w-4 text-[var(--accent)]" />
@@ -643,7 +675,10 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
               <span>搜索 CurseForge 需先在「全局设置」填写可选 API Key（Modrinth 免 Key）。</span>
               <button
                 type="button"
-                onClick={() => setActiveTab('settings')}
+                onClick={() => {
+                  setSettingsTab?.('network');
+                  setActiveTab('settings');
+                }}
                 className="shrink-0 font-semibold text-[var(--accent)] hover:underline"
               >
                 去设置
@@ -664,7 +699,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSearch();
               }}
-              className="selectable flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
+              className="selectable flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
             />
             <button
               type="button"
@@ -728,18 +763,18 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
             </button>
           </div>
 
-          <div className="scroller flex max-h-[450px] flex-col gap-2 overflow-y-auto pr-1">
-            {searching && hits.length === 0 ? (
-              <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-xs text-[var(--text-secondary)]">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>正在加载排行榜...</span>
-              </div>
-            ) : hits.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-secondary)]">
-                暂无匹配结果，可切换排序榜单或调整搜索关键词。
-              </div>
-            ) : (
-              <>
+          {searching && hits.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-xs text-[var(--text-secondary)]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>正在加载排行榜...</span>
+            </div>
+          ) : hits.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-secondary)]">
+              暂无匹配结果，可切换排序榜单或调整搜索关键词。
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                 {hits.map((hit, idx) => {
                   const vKey = `${hit.source}:${hit.projectId}`;
                   const expanded = expandedProject === hit.projectId;
@@ -748,7 +783,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                   return (
                     <div
                       key={`${vKey}-${idx}`}
-                      className="flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-3"
+                      className="flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-3.5"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -857,21 +892,21 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                     </div>
                   );
                 })}
-                {hasMore && (
-                  <button
-                    type="button"
-                    disabled={loadingMore}
-                    onClick={handleLoadMore}
-                    className="mt-1 rounded-xl border border-[var(--border-subtle)] py-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-50"
-                  >
-                    {loadingMore ? '正在加载更多...' : '加载更多'}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+              </div>
+              {hasMore && (
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={handleLoadMore}
+                  className="rounded-xl border border-[var(--border-subtle)] py-2.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  {loadingMore ? '正在加载更多...' : '加载更多'}
+                </button>
+              )}
+            </div>
+          )}
         </section>
-      </div>
+      )}
     </div>
   );
 }
