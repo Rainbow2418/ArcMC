@@ -1,4 +1,6 @@
+pub mod curseforge;
 pub mod local;
+pub mod modrinth;
 
 use serde::{Deserialize, Serialize};
 
@@ -62,4 +64,64 @@ pub struct LocalContentItem {
     pub sha1: String,
     pub sha512: String,
     pub modified_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteContentSource {
+    Modrinth,
+    Curseforge,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteContentHit {
+    pub source: RemoteContentSource,
+    pub project_id: String,
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub icon_url: Option<String>,
+    pub author: String,
+    pub downloads: u64,
+    pub categories: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteContentVersion {
+    pub source: RemoteContentSource,
+    pub project_id: String,
+    pub version_id: String,
+    pub version_number: String,
+    pub name: String,
+    pub file_name: String,
+    pub download_url: Option<String>,
+    pub manual_url: Option<String>,
+    pub sha512: Option<String>,
+    pub sha1: Option<String>,
+    pub file_size: Option<u64>,
+    pub required_dep_project_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentUpdateCandidate {
+    pub local_file_name: String,
+    pub project_id: String,
+    pub latest_version_id: String,
+    pub latest_version_number: String,
+    pub latest_file_name: String,
+    pub download_url: String,
+    pub sha512: Option<String>,
+    pub sha1: Option<String>,
+    pub file_size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallContentResult {
+    pub installed_file_name: String,
+    pub installed_dependencies: Vec<String>,
+    pub replaced_files: Vec<String>,
 }

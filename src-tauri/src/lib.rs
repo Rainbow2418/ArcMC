@@ -51,6 +51,15 @@ pub fn run() {
             commands::launch::analyze_latest_crash,
             commands::theme::import_theme_wallpaper,
             commands::theme::clear_theme_wallpaper,
+            commands::content::list_local_content,
+            commands::content::toggle_local_content,
+            commands::content::delete_local_content,
+            commands::content::import_local_content_files,
+            commands::content::search_remote_content,
+            commands::content::list_remote_content_versions,
+            commands::content::install_remote_content,
+            commands::content::check_content_updates,
+            commands::content::apply_content_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MC Launcher");
