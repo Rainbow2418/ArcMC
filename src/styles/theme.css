@@ -252,6 +252,15 @@ body,
       animation: progressSheen 1.4s ease-in-out infinite;
     }
   }
+
+  .menu-pop-enter {
+    animation: fadeOnly 100ms ease-out both;
+
+    @media (prefers-reduced-motion: no-preference) {
+      animation: menuPopIn 140ms var(--ease-out-expo) both;
+      transform-origin: top right;
+    }
+  }
 }
 
 @keyframes pageEnter {
@@ -282,6 +291,19 @@ body,
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes menuPopIn {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+    scale: 0.98;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
   }
 }
 

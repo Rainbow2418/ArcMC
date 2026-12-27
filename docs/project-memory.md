@@ -20,6 +20,7 @@
   6. **自动下载 Java**：缺少对应主版本 Java 时，经 Mojang `java-runtime/all.json`（BMCLAPI 镜像优先）并发下载并 SHA-1 校验至 `%APPDATA%\mc-launcher\runtimes\java-{major}`，支持启动前自动补齐、Forge/NeoForge 安装前补齐以及首页/设置页一键下载。
   7. **UI 布局重构与细节打磨**：`Sidebar` 窄边分组导航（`游戏与联机` / `外观与设置` + 实时状态徽章）、`HomePage` 仪表盘与快捷操作、`InstanceContentPanel` 全宽分段视图（`已安装` / `在线市场`）、`SettingsPage` 四标签页（`常规与目录` / `Java 与内存` / `窗口与启动` / `网络与密钥`）与深链跳转、双滑块内存范围条（`MemoryRangeSlider`）、Tailwind v4 `@layer components` 悬停高亮修复。
   8. **桌面端动效与微交互系统**：基于合成器友好的 `opacity` / `transform` / `translate` 与 `@starting-style` + `transition-behavior: allow-discrete` 实现页面切换入场、子标签切换、首页交错入场、侧边栏激活指示条、启动按钮光泽扫光、弹窗与右滑抽屉（支持 Esc/点击遮罩关闭）进出场、Toast 弹出以及下载进度条动态扫光，并完整支持 `prefers-reduced-motion`。
+  9. **资源管理器风格「查看」详细度切换**：在「版本下载」、本地「已安装内容」与「在线市场」接入 `ViewModeMenu`（紧凑列表 / 平铺 / 详细信息 / 大图标 / 内容详览等），按视图独立持久化至 `localStorage`。
 
 ---
 
@@ -44,7 +45,8 @@
 - **组件 (`src/components/`)**：
   - `TitleBar.tsx`：无边框自定义标题栏（已移除开发期 `Tauri v2` 徽章）。
   - `Sidebar.tsx`：分组导航栏与运行中/联机中徽章。
-  - `InstanceContentPanel.tsx`：全宽 `已安装` / `在线市场` 分段工作台（Mod / 光影 / 资源包）。
+  - `InstanceContentPanel.tsx`：全宽 `已安装` / `在线市场` 分段工作台（Mod / 光影 / 资源包），支持多详细度视图切换。
+  - `ViewModeMenu.tsx`：仿 Windows 资源管理器「查看 ∨」多详细度切换下拉菜单与 `localStorage` 持久化 Hook。
   - `MemoryRangeSlider.tsx`：单轨双滑块最小/最大堆内存选择器。
   - `ConsoleDrawer.tsx`、`DownloadDrawer.tsx`：实时游戏日志与崩溃分析抽屉、下载与 Java 自动安装进度队列抽屉。
 

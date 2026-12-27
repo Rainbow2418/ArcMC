@@ -199,6 +199,16 @@ describe('InstanceContentPanel', () => {
     expect(await screen.findByText('锂')).toBeInTheDocument();
     expect(screen.getByText('Lithium')).toBeInTheDocument();
 
+    // Switch remote view density to 详细信息 and back to 大图标
+    fireEvent.click(screen.getByRole('button', { name: /查看/i }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /详细信息/i }));
+    expect(screen.getByText('名称与简介')).toBeInTheDocument();
+    expect(screen.getByText('jellysquid3')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /查看/i }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /大图标/i }));
+    expect(screen.queryByText('名称与简介')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /一键安装/i }));
     await waitFor(() => {
       expect(mockInstallRemote).toHaveBeenCalledWith(
@@ -210,5 +220,11 @@ describe('InstanceContentPanel', () => {
         }),
       );
     });
+
+    // Switch back to local view and test local 详细信息 mode
+    fireEvent.click(screen.getByRole('button', { name: /已安装/i }));
+    fireEvent.click(screen.getByRole('button', { name: /查看/i }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /详细信息/i }));
+    expect(screen.getByText('文件与大小')).toBeInTheDocument();
   });
 });

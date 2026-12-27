@@ -85,4 +85,38 @@ describe('DownloadPage wizard', () => {
     expect(await screen.findByText(/非法|不能包含/i)).toBeInTheDocument();
     expect(onInstall).not.toHaveBeenCalled();
   });
+
+  it('switches view density via ViewModeMenu and persists selection', async () => {
+    const store: Record<string, string> = {};
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => (k in store ? store[k] : null),
+        setItem: (k: string, v: string) => {
+          store[k] = v;
+        },
+        removeItem: (k: string) => {
+          delete store[k];
+        },
+      },
+    });
+    const fetchManifest = vi.fn().mockResolvedValue(MOCK_MANIFEST);
+    const listLoaders = vi.fn().mockResolvedValue([]);
+    const onInstall = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <DownloadPage
+        fetchManifest={fetchManifest}
+        listLoaders={listLoaders}
+        onInstall={onInstall}
+      />,
+    );
+
+    await screen.findByText('1.21.4');
+    fireEvent.click(screen.getByRole('button', { name: /查看/i }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /详细信息/i }));
+
+    expect(screen.getByText('发布日期')).toBeInTheDocument();
+    expect(store['arcmc.view.download']).toBe('details');
+  });
 });

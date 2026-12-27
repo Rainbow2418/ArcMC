@@ -1,6 +1,22 @@
-import { Download, Loader2, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import {
+  AlignJustify,
+  Download,
+  LayoutGrid,
+  LayoutList,
+  List,
+  Loader2,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatError } from '../api/tauri';
+import {
+  usePersistedViewMode,
+  ViewModeMenu,
+  type ViewModeOption,
+} from '../components/ViewModeMenu';
 import type {
   LoaderSelection,
   LoaderVersionOption,
@@ -10,6 +26,22 @@ import type {
 
 type VersionFilter = 'release' | 'snapshot' | 'old' | 'all';
 type LoaderTab = 'vanilla' | 'fabric' | 'forge' | 'neoforge';
+type DownloadViewMode = 'compact' | 'tiles' | 'details' | 'cards';
+
+const DOWNLOAD_VIEW_OPTIONS: readonly ViewModeOption<DownloadViewMode>[] = [
+  { id: 'compact', label: '紧凑列表', hint: '高密度', icon: List },
+  { id: 'tiles', label: '平铺', hint: '默认', icon: LayoutGrid },
+  { id: 'details', label: '详细信息', hint: '表格', icon: AlignJustify },
+  { id: 'cards', label: '大卡片', hint: '宽松', icon: LayoutList },
+];
+
+function versionTypeLabel(type: string): string {
+  if (type === 'release') return '正式版';
+  if (type === 'snapshot') return '快照版';
+  if (type === 'old_beta') return 'Beta';
+  if (type === 'old_alpha') return 'Alpha';
+  return type;
+}
 
 const RESERVED_WIN = new Set([
   'CON',
@@ -76,6 +108,11 @@ export function DownloadPage({
   const [listError, setListError] = useState<string | null>(null);
   const [filter, setFilter] = useState<VersionFilter>('release');
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = usePersistedViewMode<DownloadViewMode>(
+    'arcmc.view.download',
+    'tiles',
+    ['compact', 'tiles', 'details', 'cards'],
+  );
 
   // Install modal state
   const [selectedVer, setSelectedVer] = useState<RemoteVersionEntry | null>(null);
@@ -260,14 +297,21 @@ export function DownloadPage({
           ))}
         </div>
 
-        <div className="relative ml-auto min-w-[220px] flex-1 sm:flex-none">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
-          <input
-            type="search"
-            placeholder="搜索版本号（如 1.21.4 / 1.20.1）..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="selectable w-full rounded-xl border border-[var(--border-subtle)] bg-black/15 py-1.5 pl-8 pr-3 text-xs outline-none focus:border-[var(--accent)]"
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 sm:flex-none">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
+            <input
+              type="search"
+              placeholder="搜索版本号（如 1.21.4 / 1.20.1）..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="selectable w-full rounded-xl border border-[var(--border-subtle)] bg-black/15 py-1.5 pl-8 pr-3 text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+          <ViewModeMenu
+            value={viewMode}
+            options={DOWNLOAD_VIEW_OPTIONS}
+            onChange={setViewMode}
           />
         </div>
       </div>
@@ -290,8 +334,114 @@ export function DownloadPage({
               重试
             </button>
           </div>
+        ) : viewMode === 'compact' ? (
+          <div
+            key="compact"
+            className="tab-panel-enter grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+          >
+            {filteredVersions.slice(0, 120).map((v) => {
+              const isLatestRelease = manifest?.latest.release === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => openInstallModal(v)}
+                  className="group flex items-center justify-between gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white/[0.02] px-3 py-2 text-left transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/50"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-xs font-semibold">{v.id}</span>
+                    {isLatestRelease && (
+                      <span
+                        title="最新正式版"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+                      />
+                    )}
+                  </span>
+                  <Download className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)] opacity-65 transition group-hover:text-[var(--accent)] group-hover:opacity-100" />
+                </button>
+              );
+            })}
+          </div>
+        ) : viewMode === 'details' ? (
+          <div key="details" className="tab-panel-enter flex flex-col">
+            <div className="grid grid-cols-[1fr_90px_110px_72px] items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+              <span>版本号</span>
+              <span>类型</span>
+              <span>发布日期</span>
+              <span className="text-right">操作</span>
+            </div>
+            <div className="divide-y divide-[var(--border-subtle)]/60">
+              {filteredVersions.slice(0, 120).map((v) => {
+                const isLatestRelease = manifest?.latest.release === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => openInstallModal(v)}
+                    className="group grid w-full grid-cols-[1fr_90px_110px_72px] items-center gap-3 rounded-lg px-3 py-2.5 text-left transition hover:bg-[var(--accent-soft)]/45"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate text-xs font-semibold">{v.id}</span>
+                      {isLatestRelease && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          最新
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">
+                      {versionTypeLabel(v.type)}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                      {v.releaseTime.slice(0, 10)}
+                    </span>
+                    <span className="flex items-center justify-end gap-1 text-[11px] font-medium text-[var(--accent)]">
+                      <Download className="h-3.5 w-3.5" />
+                      安装
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : viewMode === 'cards' ? (
+          <div key="cards" className="tab-panel-enter grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {filteredVersions.slice(0, 120).map((v) => {
+              const isLatestRelease = manifest?.latest.release === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => openInstallModal(v)}
+                  className="group flex items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-white/[0.02] p-4 text-left transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/45"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-bold">{v.id}</span>
+                      <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                        {versionTypeLabel(v.type)}
+                      </span>
+                      {isLatestRelease && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          最新
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                      发布于 {v.releaseTime.slice(0, 16).replace('T', ' ')}
+                    </div>
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition group-hover:border-[var(--accent)] group-hover:text-[var(--accent)]">
+                    <Download className="h-3.5 w-3.5" />
+                    选择安装
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div key="tiles" className="tab-panel-enter grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {filteredVersions.slice(0, 120).map((v) => {
               const isLatestRelease = manifest?.latest.release === v.id;
               return (
@@ -312,7 +462,7 @@ export function DownloadPage({
                       )}
                     </div>
                     <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                      {v.releaseTime.slice(0, 10)} · {v.type === 'release' ? '正式版' : v.type}
+                      {v.releaseTime.slice(0, 10)} · {versionTypeLabel(v.type)}
                     </div>
                   </div>
                   <Download className="h-4 w-4 text-[var(--text-secondary)] transition group-hover:text-[var(--accent)]" />
