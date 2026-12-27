@@ -1,6 +1,6 @@
 # ArcMC（MC Launcher）项目记忆手册
 
-本文档记录 **ArcMC**（原名 MC Launcher；内部 crate `mc-launcher`、仓库路径 `d:\Desktop\MC-Launcher` 与运行期 `%APPDATA%\mc-launcher\` 保持不变以兼容现有数据与 Mojang 白名单）的全局架构、模块索引、运行时目录结构、关键设计决策（ADR）与后续发布/扩展待办，配合根目录的 `AGENTS.md` 防止长对话 `/compact` 或跨会话切换时产生上下文失真。
+本文档记录 **ArcMC**（原名 MC Launcher；内部 crate `mc-launcher`、仓库路径 `d:\Desktop\ArcMC` 与运行期 `%APPDATA%\mc-launcher\` 保持不变以兼容现有数据与 Mojang 白名单）的全局架构、模块索引、运行时目录结构、关键设计决策（ADR）与后续发布/扩展待办，配合根目录的 `AGENTS.md` 防止长对话 `/compact` 或跨会话切换时产生上下文失真。
 
 ---
 
@@ -81,7 +81,7 @@
 
 1. **为什么选择 Tauri v2 + React**：相比纯 Electron 体积更小、内存占用更低，Rust 后端直接承接并发下载、SHA 校验、DPAPI 加密、Win32 API 与子进程守护。
 2. **为什么选择 Terracotta v0.4.2 联机**：基于 EasyTier + Scaffolding 协议，零自建服务器成本，无需安装虚拟网卡驱动或管理员权限，且能与 HMCL / PCL CE / FCL 房间码互通。
-3. **为什么拆分两个 GitHub 仓库**：公开仓库 `MyMCLauncher` 仅保留纯净 EULA 说明用于 Mojang AppID 白名单审核；完整源码（含离线/外置登录等）仅保存在私有仓库 `MC-Launcher`，防止被误用或违反审核规范。
+3. **为什么拆分两个 GitHub 仓库**：公开仓库 `MyMCLauncher` 仅保留纯净 EULA 说明用于 Mojang AppID 白名单审核；完整源码（含离线/外置登录等）保存在开源仓库 `ArcMC`（GPL-3.0），与 `MyMCLauncher` 严格隔离，防止混淆审核规范。
 4. **为什么 UI 脱敏 Client ID 且不硬编码**：保护个人 Azure 应用凭据不在界面截图或公开源码中泄露；若后续分发给好友，可在打包构建时通过编译期环境变量 `MC_LAUNCHER_DEFAULT_CLIENT_ID` 注入默认审核通过的 Client ID。
 5. **为什么采用全宽内容视图与 Tab 化设置页**：减少深层嵌套滚动条与长页面迷失感，让各高频功能通过首页快捷入口和 `settingsTab` 深链一跳直达。
 
@@ -89,8 +89,8 @@
 
 ## 5. 后续待办与发布提醒
 
-- **可选扩展与打磨**：详见 [roadmap-and-improvements.md](file:///d:/Desktop/MC-Launcher/docs/roadmap-and-improvements.md)（如 3D 皮肤预览 `skinview3d`、便携模式 `portable.flag`、系统托盘与定制图标、Quilt / OptiFine 加载器等）。
+- **可选扩展与打磨**：详见 [roadmap-and-improvements.md](file:///d:/Desktop/ArcMC/docs/roadmap-and-improvements.md)（如 3D 皮肤预览 `skinview3d`、便携模式 `portable.flag`、系统托盘与定制图标、Quilt / OptiFine 加载器等）。
 - **Mojang AppID 白名单**：微软正版登录需等待 Mojang 审核通过后方可使用；白名单通过前可先用离线或外置登录联机游玩。
 - **发布打包与仓库同步**：
   - 本地打包生产版 `.exe` / 安装包（可配桌面快捷方式免去 `npm run tauri dev`）：在 `BypassSandbox: true` 下运行 `npm run tauri build`。
-  - 私有仓库同步：当需要把最新本地提交备份到 `Rainbow2418/MC-Launcher` 时再执行 `git push origin main`。
+  - 开源仓库同步：当需要把最新本地提交同步到 `Rainbow2418/ArcMC` 时再执行 `git push origin main`。

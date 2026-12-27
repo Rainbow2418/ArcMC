@@ -6,12 +6,12 @@
 
 ## 1. 项目定位与技术栈
 
-- **项目定位**：**ArcMC**（原名 MC Launcher），个人自用 / 好友分享的 Windows Minecraft 启动器（仓库目录 `d:\Desktop\MC-Launcher`，crate 名 `mc-launcher` 与运行期 `%APPDATA%\mc-launcher\` 保持兼容不变）。
+- **项目定位**：**ArcMC**（原名 MC Launcher），个人自用 / 好友分享的 Windows Minecraft 启动器（仓库目录 `d:\Desktop\ArcMC`，crate 名 `mc-launcher` 与运行期 `%APPDATA%\mc-launcher\` 保持兼容不变）。
 - **技术栈**：Tauri v2（Rust 后端）+ React 19 + TypeScript + Tailwind CSS v4 + Vitest。
 
 ## 2. 用户偏好与交互规范
 
-- **回复语言与链接**：使用简洁中文回复；提及项目文件时必须使用可点击的 `file://` Markdown 链接，Windows 路径统一使用正斜杠（如 `file:///d:/Desktop/MC-Launcher/...`）。
+- **回复语言与链接**：使用简洁中文回复；提及项目文件时必须使用可点击的 `file://` Markdown 链接，Windows 路径统一使用正斜杠（如 `file:///d:/Desktop/ArcMC/...`）。
 - **桌面软件质感**：界面保持原生桌面客户端观感，不要出现开发期标签（如 `Tauri v2` 徽章）。
 - **交互反馈**：所有可点击按钮与卡片必须有明确的指针手势（`cursor: pointer`）和清晰的 hover 高亮反馈。
 - **敏感信息界面脱敏**：Client ID、API Key 等凭据在 UI 中默认隐藏或使用密码掩码展示，不直接明文暴露。
@@ -20,7 +20,7 @@
 
 - **零硬编码凭据**：绝不在代码库、配置文件或文档中硬编码任何个人/第三方 Microsoft Client ID、OAuth 令牌或 CurseForge API Key。运行时配置保存在 `%APPDATA%\mc-launcher\config.json`，所有敏感凭据必须通过 Windows DPAPI 加密写入 `secrets.bin`。
 - **双仓库严格隔离**：
-  - `https://github.com/Rainbow2418/MC-Launcher`（`origin`，**私有仓库**）：存放完整启动器源码备份。
+  - `https://github.com/Rainbow2418/ArcMC`（`origin`，**公开开源仓库**，GPL-3.0）：存放完整启动器源码。
   - `https://github.com/Rainbow2418/MyMCLauncher`（**公开仓库**）：仅用于 Mojang AppID 白名单审核的纯净 EULA README，**严禁将包含离线登录或外置登录的启动器源码推送到此仓库**。
 - **推送控制**：仅在用户明确要求时执行 `git push`，日常提交仅保留在本地 `main` 分支。
 
@@ -29,7 +29,7 @@
 - **Shell 环境**：Windows PowerShell 5.1，禁止使用 `&&` 或 `||` 链接命令（改用 `;` 并检查 `$LASTEXITCODE` 或 `$?`）。
 - **前端验证**：`npx vitest run`、`npm run build`（`tsc && vite build`）。
 - **后端验证**：`cargo test --offline --manifest-path src-tauri/Cargo.toml`（Windows 下因 MSVC `link.exe` 需使用 `BypassSandbox: true`）。
-- **Git 提交**：本地写操作需带 `-c safe.directory=D:/Desktop/MC-Launcher` 与作者信息，且在 `BypassSandbox: true` 下执行。
+- **Git 提交**：本地写操作需带 `-c safe.directory=D:/Desktop/ArcMC` 与作者信息，且在 `BypassSandbox: true` 下执行。
 - **离线依赖优先**：优先复用 `src-tauri/Cargo.lock` 中已有离线 crate，避免无必要引入新依赖。
 
 ## 5. 关键技术不变量（踩坑防回归清单）

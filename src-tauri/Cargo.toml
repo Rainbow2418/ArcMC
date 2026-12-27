@@ -1,8 +1,10 @@
 [package]
 name = "mc-launcher"
 version = "0.1.0"
-description = "Lightweight personal Minecraft launcher built with Tauri v2"
+description = "Modern Windows Minecraft launcher built with Tauri v2, Rust, and React"
 authors = ["Local User"]
+license = "GPL-3.0-only"
+repository = "https://github.com/Rainbow2418/ArcMC"
 edition = "2021"
 
 [lib]
