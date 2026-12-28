@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { DownloadPage } from './DownloadPage';
 import type { LoaderVersionOption, VersionManifest } from '../types/launcher';
 
+vi.mock('../components/ModpackMarketPanel', () => ({
+  ModpackMarketPanel: () => <div data-testid="modpack-market-stub" />,
+}));
+
 const MOCK_MANIFEST: VersionManifest = {
   latest: { release: '1.21.4', snapshot: '25w02a' },
   versions: [
@@ -118,5 +122,36 @@ describe('DownloadPage wizard', () => {
 
     expect(screen.getByText('发布日期')).toBeInTheDocument();
     expect(store['arcmc.view.download']).toBe('details');
+  });
+
+  it('keeps top-right tab switcher fixed in header row across tab switches', async () => {
+    const fetchManifest = vi.fn().mockResolvedValue(MOCK_MANIFEST);
+    const listLoaders = vi.fn().mockResolvedValue([]);
+    const onInstall = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <DownloadPage
+        fetchManifest={fetchManifest}
+        listLoaders={listLoaders}
+        onInstall={onInstall}
+      />,
+    );
+
+    await screen.findByText('1.21.4');
+    const switcher = screen.getByTestId('download-center-tabs');
+    const headerRow = switcher.parentElement!;
+    expect(headerRow.children.length).toBe(2);
+    expect(switcher.nextElementSibling).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新清单' }));
+    expect(fetchManifest).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: '整合包市场' }));
+    expect(headerRow.children.length).toBe(2);
+    expect(switcher.nextElementSibling).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '游戏版本' }));
+    expect(headerRow.children.length).toBe(2);
+    expect(switcher.nextElementSibling).toBeNull();
   });
 });

@@ -341,6 +341,7 @@ body,
 }
 
 .scroller {
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
