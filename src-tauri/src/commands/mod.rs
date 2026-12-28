@@ -14,11 +14,12 @@ use crate::config::models::default_app_data_dir;
 use crate::config::secrets::SecretStore;
 use crate::config::ConfigManager;
 use crate::content::zh_dict::ZhDictManager;
+use crate::download::proxy::{build_dynamic_proxy, ProxyRuntimeConfig};
 use crate::error::LauncherError;
 use crate::minecraft::launch::ProcessManager;
 use crate::multiplayer::MultiplayerManager;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -81,6 +82,7 @@ pub struct AppState {
     pub zh_dict: Arc<ZhDictManager>,
     pub multiplayer: Arc<MultiplayerManager>,
     pub pending_startup_launch: Mutex<Option<StartupLaunchRequest>>,
+    pub proxy_runtime: Arc<RwLock<ProxyRuntimeConfig>>,
 }
 
 impl AppState {
@@ -93,8 +95,14 @@ impl AppState {
             data_dir.join("cache").join("mod_dict_zh.csv"),
         ));
         let multiplayer = Arc::new(MultiplayerManager::new(&data_dir));
+        let dl_cfg = config.get().download;
+        let proxy_runtime = Arc::new(RwLock::new(ProxyRuntimeConfig {
+            mode: dl_cfg.proxy_mode,
+            custom_url: dl_cfg.custom_proxy_url,
+        }));
         let client = reqwest::Client::builder()
             .user_agent(concat!("ArcMC/", env!("CARGO_PKG_VERSION"), " (Tauri)"))
+            .proxy(build_dynamic_proxy(Arc::clone(&proxy_runtime)))
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .build()?;
@@ -109,6 +117,7 @@ impl AppState {
             zh_dict,
             multiplayer,
             pending_startup_launch: Mutex::new(parse_startup_launch_args(std::env::args())),
+            proxy_runtime,
         })
     }
 }

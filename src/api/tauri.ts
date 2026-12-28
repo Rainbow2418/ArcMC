@@ -41,6 +41,7 @@ import type {
   SourceLatencyResult,
   StartupLaunchRequest,
   StorageOverview,
+  SystemProxyStatus,
   VersionManifest,
   WorldSaveSummary,
   YggdrasilAuthResult,
@@ -235,6 +236,7 @@ export const api = {
     fileSize?: number | null;
   }) => invoke<string>('download_and_run_installer', params),
   benchmarkDownloadSources: () => invoke<SourceLatencyResult[]>('benchmark_download_sources'),
+  getSystemProxyStatus: () => invoke<SystemProxyStatus>('get_system_proxy_status'),
 
   cloneLocalVersion: (sourceVersionId: string, newVersionId: string) =>
     invoke<AppConfig>('clone_local_version', { sourceVersionId, newVersionId }),

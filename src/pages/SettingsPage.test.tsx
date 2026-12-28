@@ -15,6 +15,7 @@ vi.mock('../api/tauri', () => ({
     hasCurseforgeApiKey: vi.fn().mockResolvedValue(false),
     setCurseforgeApiKey: vi.fn().mockResolvedValue(true),
     benchmarkDownloadSources: () => mockBenchmarkSources(),
+    getSystemProxyStatus: vi.fn().mockResolvedValue({ enabled: true, server: '127.0.0.1:7897' }),
     pickDirectory: vi.fn(),
     pickJavaExecutable: vi.fn(),
     probeJavaPath: vi.fn(),
@@ -167,5 +168,8 @@ describe('SettingsPage customEnv textarea editing', () => {
     const mirrorToggle = screen.getByLabelText(/应用更新国内加速代理/i);
     fireEvent.click(mirrorToggle);
     expect(latestConfig.download.useUpdateMirror).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /手动指定代理/i }));
+    expect(latestConfig.download.proxyMode).toBe('manual');
   });
 });

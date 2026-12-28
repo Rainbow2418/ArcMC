@@ -2,6 +2,7 @@ use crate::commands::AppState;
 use crate::config::models::AppConfig;
 use crate::config::secrets::{AccountSecret, ApiKeySecret, CURSEFORGE_API_KEY_ENTRY};
 use crate::config::{probe_host_memory, HostMemoryInfo};
+use crate::download::proxy::{read_windows_system_proxy, SystemProxySnapshot};
 use crate::error::LauncherError;
 use serde::Serialize;
 use std::path::Path;
@@ -38,7 +39,16 @@ pub fn save_config(
         .lock()
         .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
     guard.save(config.clone())?;
+    if let Ok(mut rt) = state.proxy_runtime.write() {
+        rt.mode = config.download.proxy_mode;
+        rt.custom_url = config.download.custom_proxy_url.clone();
+    }
     Ok(config)
+}
+
+#[tauri::command]
+pub fn get_system_proxy_status() -> SystemProxySnapshot {
+    read_windows_system_proxy()
 }
 
 #[tauri::command]

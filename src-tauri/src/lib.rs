@@ -123,6 +123,7 @@ pub fn run() {
             commands::config::set_curseforge_api_key,
             commands::config::has_curseforge_api_key,
             commands::config::benchmark_download_sources,
+            commands::config::get_system_proxy_status,
             commands::auth::add_offline_account,
             commands::auth::discover_yggdrasil,
             commands::auth::authenticate_yggdrasil,

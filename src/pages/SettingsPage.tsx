@@ -23,9 +23,11 @@ import type {
   DownloadSource,
   MicrosoftOAuthMode,
   PostLaunchAction,
+  ProxyMode,
   SettingsTab,
   SourceLatencyResult,
   StorageOverview,
+  SystemProxyStatus,
 } from '../types/launcher';
 
 function formatBytes(bytes: number): string {
@@ -95,6 +97,7 @@ export function SettingsPage() {
   const [cleaningTarget, setCleaningTarget] = useState<string | null>(null);
   const [benchmarks, setBenchmarks] = useState<SourceLatencyResult[] | null>(null);
   const [benchmarking, setBenchmarking] = useState(false);
+  const [sysProxy, setSysProxy] = useState<SystemProxyStatus | null>(null);
   const [envText, setEnvText] = useState(() => formatEnvLines(config.launch?.customEnv ?? {}));
   const envFocusedRef = useRef(false);
 
@@ -111,9 +114,18 @@ export function SettingsPage() {
     }
   }, []);
 
+  const refreshSysProxy = useCallback(() => {
+    if (!isTauriRuntime() || typeof api.getSystemProxyStatus !== 'function') return;
+    api
+      .getSystemProxyStatus()
+      .then(setSysProxy)
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     loadStorage();
-  }, [loadStorage]);
+    refreshSysProxy();
+  }, [loadStorage, refreshSysProxy]);
 
   const handleCleanStorage = async (target: string, label: string) => {
     setCleaningTarget(target);
@@ -1006,6 +1018,89 @@ export function SettingsPage() {
                 </label>
               )}
             </div>
+          </section>
+
+          <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                <Globe className="h-4 w-4" />
+                网络代理（VPN 系统代理）
+              </h2>
+              <button
+                type="button"
+                onClick={refreshSysProxy}
+                className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-medium hover:border-[var(--accent)]"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>检测代理</span>
+              </button>
+            </div>
+
+            {sysProxy && (
+              <div
+                className={`rounded-xl border px-3.5 py-2 text-xs ${
+                  sysProxy.enabled && sysProxy.server
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    : 'border-[var(--border-subtle)] bg-black/15 text-[var(--text-secondary)]'
+                }`}
+              >
+                {sysProxy.enabled && sysProxy.server
+                  ? `已检测到 Windows 系统代理：${sysProxy.server}（无需开启 TUN 模式，已自动走代理）`
+                  : '当前未检测到开启的 Windows 系统代理（将直连网络）'}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {(
+                [
+                  ['system', '跟随系统代理（推荐）', '自动读取 Clash / v2rayN 等系统代理'],
+                  ['manual', '手动指定代理', '填写自定义 HTTP 代理端口'],
+                  ['direct', '不使用代理直连', '强制绕过系统与环境变量代理'],
+                ] as [ProxyMode, string, string][]
+              ).map(([mode, title, desc]) => {
+                const currentMode = config.download.proxyMode ?? 'system';
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() =>
+                      updateConfig({
+                        ...config,
+                        download: { ...config.download, proxyMode: mode },
+                      })
+                    }
+                    className={`rounded-xl border p-3 text-left transition ${
+                      currentMode === mode
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border-subtle)] hover:bg-white/5'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{title}</div>
+                    <div className="mt-1 text-[11px] text-[var(--text-secondary)]">{desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(config.download.proxyMode ?? 'system') === 'manual' && (
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  HTTP 代理地址（例如 http://127.0.0.1:7897）
+                </span>
+                <input
+                  type="text"
+                  placeholder="http://127.0.0.1:7897"
+                  value={config.download.customProxyUrl ?? ''}
+                  onChange={(e) =>
+                    updateConfig({
+                      ...config,
+                      download: { ...config.download, customProxyUrl: e.target.value },
+                    })
+                  }
+                  className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                />
+              </label>
+            )}
           </section>
 
           <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">

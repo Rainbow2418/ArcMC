@@ -30,6 +30,7 @@ export interface MicrosoftSettings {
 }
 
 export type DownloadSource = 'bmclapi' | 'official';
+export type ProxyMode = 'system' | 'manual' | 'direct';
 
 export interface DownloadSettings {
   source: DownloadSource;
@@ -37,6 +38,14 @@ export interface DownloadSettings {
   maxRetries: number;
   useUpdateMirror?: boolean;
   updateMirrorUrl?: string;
+  proxyMode?: ProxyMode;
+  customProxyUrl?: string;
+}
+
+export interface SystemProxyStatus {
+  enabled: boolean;
+  server?: string | null;
+  overrideList?: string | null;
 }
 
 export interface SourceLatencyResult {

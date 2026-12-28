@@ -58,6 +58,15 @@ pub enum DownloadSource {
     Official,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ProxyMode {
+    #[default]
+    System,
+    Manual,
+    Direct,
+}
+
 fn default_update_mirror_url() -> String {
     "https://gh-proxy.com/".to_string()
 }
@@ -72,6 +81,10 @@ pub struct DownloadSettings {
     pub use_update_mirror: bool,
     #[serde(default = "default_update_mirror_url")]
     pub update_mirror_url: String,
+    #[serde(default)]
+    pub proxy_mode: ProxyMode,
+    #[serde(default)]
+    pub custom_proxy_url: String,
 }
 
 impl Default for DownloadSettings {
@@ -82,6 +95,8 @@ impl Default for DownloadSettings {
             max_retries: 3,
             use_update_mirror: false,
             update_mirror_url: default_update_mirror_url(),
+            proxy_mode: ProxyMode::System,
+            custom_proxy_url: String::new(),
         }
     }
 }
