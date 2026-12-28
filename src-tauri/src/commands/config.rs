@@ -3,9 +3,21 @@ use crate::config::models::AppConfig;
 use crate::config::secrets::{AccountSecret, ApiKeySecret, CURSEFORGE_API_KEY_ENTRY};
 use crate::config::{probe_host_memory, HostMemoryInfo};
 use crate::error::LauncherError;
+use serde::Serialize;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 use tauri::State;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceLatencyResult {
+    pub id: String,
+    pub label: String,
+    pub ok: bool,
+    pub latency_ms: Option<u64>,
+    pub error: Option<String>,
+}
 
 #[tauri::command]
 pub fn get_config(state: State<'_, AppState>) -> Result<AppConfig, LauncherError> {
@@ -99,4 +111,69 @@ pub fn has_curseforge_api_key(state: State<'_, AppState>) -> Result<bool, Launch
         secrets.get(CURSEFORGE_API_KEY_ENTRY),
         Some(AccountSecret::CurseforgeApiKey(k)) if !k.api_key.trim().is_empty()
     ))
+}
+
+async fn probe_single_source(
+    client: reqwest::Client,
+    id: &'static str,
+    label: &'static str,
+    url: &'static str,
+) -> SourceLatencyResult {
+    let start = Instant::now();
+    match client
+        .get(url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => SourceLatencyResult {
+            id: id.to_string(),
+            label: label.to_string(),
+            ok: true,
+            latency_ms: Some(start.elapsed().as_millis() as u64),
+            error: None,
+        },
+        Ok(resp) => SourceLatencyResult {
+            id: id.to_string(),
+            label: label.to_string(),
+            ok: false,
+            latency_ms: None,
+            error: Some(format!("HTTP {}", resp.status().as_u16())),
+        },
+        Err(e) => SourceLatencyResult {
+            id: id.to_string(),
+            label: label.to_string(),
+            ok: false,
+            latency_ms: None,
+            error: Some(e.to_string()),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn benchmark_download_sources(
+    state: State<'_, AppState>,
+) -> Result<Vec<SourceLatencyResult>, LauncherError> {
+    let client = state.client.clone();
+    let (bmcl, official, github) = tokio::join!(
+        probe_single_source(
+            client.clone(),
+            "bmclapi",
+            "BMCLAPI 国内镜像",
+            "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json",
+        ),
+        probe_single_source(
+            client.clone(),
+            "official",
+            "Mojang 官方源",
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+        ),
+        probe_single_source(
+            client,
+            "github",
+            "GitHub Releases API",
+            "https://api.github.com/repos/Rainbow2418/ArcMC/releases/latest",
+        ),
+    );
+    Ok(vec![bmcl, official, github])
 }

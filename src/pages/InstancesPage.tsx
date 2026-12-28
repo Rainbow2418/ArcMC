@@ -2,9 +2,11 @@ import {
   AlertTriangle,
   Archive,
   Clock,
+  Copy,
   ExternalLink,
   FolderOpen,
   Package,
+  Pencil,
   Play,
   RefreshCw,
   SlidersHorizontal,
@@ -12,8 +14,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { api, formatError } from '../api/tauri';
+import { useEffect, useRef, useState } from 'react';
+import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { ActionMenu } from '../components/ActionMenu';
 import { InstanceContentPanel } from '../components/InstanceContentPanel';
 import { useAppStore } from '../store/appStore';
@@ -61,6 +63,13 @@ function closeNativeDialog(dlg: HTMLDialogElement | null) {
   else dlg.removeAttribute('open');
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 const DEFAULT_EXPORT_INCLUDES = ['mods', 'config', 'shaderpacks', 'resourcepacks', 'options.txt'];
 
 export function InstancesPage() {
@@ -97,11 +106,41 @@ export function InstancesPage() {
   const [exportIncludes, setExportIncludes] = useState<string[]>(DEFAULT_EXPORT_INCLUDES);
   const [exporting, setExporting] = useState(false);
 
+  // Clone / Rename & Storage state
+  const [sizeMap, setSizeMap] = useState<Record<string, number>>({});
+  const [verAction, setVerAction] = useState<{ mode: 'clone' | 'rename'; versionId: string } | null>(
+    null,
+  );
+  const [verActionName, setVerActionName] = useState('');
+  const [verActionBusy, setVerActionBusy] = useState(false);
+
   const dialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const importDialogRef = useRef<HTMLDialogElement>(null);
   const importResultDialogRef = useRef<HTMLDialogElement>(null);
   const exportDialogRef = useRef<HTMLDialogElement>(null);
+  const cloneRenameDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!isTauriRuntime() || typeof api.getStorageOverview !== 'function') return;
+    let cancelled = false;
+    api
+      .getStorageOverview()
+      .then((ov) => {
+        if (cancelled) return;
+        const map: Record<string, number> = {};
+        for (const item of ov.instances) {
+          map[item.versionId] = item.sizeBytes;
+        }
+        setSizeMap(map);
+      })
+      .catch(() => {
+        // ignore background storage probe error
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [localVersions]);
 
   const effectiveIsolation = (id: string) => {
     const mode = config.instanceOverrides[id]?.isolation ?? 'inherit';
@@ -178,6 +217,43 @@ export function InstancesPage() {
       pushToast('info', `已删除版本 ${target.id}`);
     } catch (e) {
       pushToast('error', formatError(e));
+    }
+  };
+
+  const openVerAction = (mode: 'clone' | 'rename', versionId: string) => {
+    setVerAction({ mode, versionId });
+    setVerActionName(mode === 'clone' ? `${versionId}-copy` : versionId);
+    showNativeDialog(cloneRenameDialogRef.current);
+  };
+
+  const closeVerAction = () => {
+    closeNativeDialog(cloneRenameDialogRef.current);
+    setVerAction(null);
+  };
+
+  const submitVerAction = async () => {
+    if (!verAction) return;
+    const nextName = verActionName.trim();
+    if (!nextName) return;
+    setVerActionBusy(true);
+    try {
+      const updated =
+        verAction.mode === 'clone'
+          ? await api.cloneLocalVersion(verAction.versionId, nextName)
+          : await api.renameLocalVersion(verAction.versionId, nextName);
+      replaceConfigLocal(updated);
+      await refreshLocalVersions();
+      pushToast(
+        'success',
+        verAction.mode === 'clone'
+          ? `已克隆版本「${verAction.versionId}」→「${nextName}」`
+          : `已将「${verAction.versionId}」重命名为「${nextName}」`,
+      );
+      closeVerAction();
+    } catch (e) {
+      pushToast('error', formatError(e));
+    } finally {
+      setVerActionBusy(false);
     }
   };
 
@@ -386,6 +462,11 @@ export function InstancesPage() {
                         >
                           需 Java {v.requiredJavaMajor}
                         </span>
+                        {sizeMap[v.id] !== undefined && (
+                          <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[var(--text-secondary)]">
+                            {formatBytes(sizeMap[v.id])}
+                          </span>
+                        )}
                       </div>
                       {stats && (stats.launchCount > 0 || stats.totalPlaySeconds > 0) && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
@@ -448,6 +529,18 @@ export function InstancesPage() {
                     <ActionMenu
                       triggerLabel={`更多操作 ${v.id}`}
                       items={[
+                        {
+                          id: 'clone',
+                          label: '克隆版本',
+                          icon: Copy,
+                          onSelect: () => openVerAction('clone', v.id),
+                        },
+                        {
+                          id: 'rename',
+                          label: '重命名',
+                          icon: Pencil,
+                          onSelect: () => openVerAction('rename', v.id),
+                        },
                         {
                           id: 'export',
                           label: '导出整合包',
@@ -1034,6 +1127,48 @@ export function InstancesPage() {
                 className="btn-accent rounded-xl px-5 py-2 text-xs font-semibold disabled:opacity-50"
               >
                 {exporting ? '正在导出...' : '选择位置并导出'}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+      {/* Clone / Rename Dialog */}
+      <dialog ref={cloneRenameDialogRef} aria-labelledby="clone-rename-title">
+        {verAction && (
+          <div className="glass-panel rounded-2xl p-6 shadow-2xl">
+            <h1 id="clone-rename-title" className="text-lg font-bold">
+              {verAction.mode === 'clone' ? '克隆版本' : '重命名版本'}：{verAction.versionId}
+            </h1>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              {verAction.mode === 'clone'
+                ? '将完整复制版本目录（含独立隔离的 Mod 与存档）与独立配置到新版本，适合安全实验新模组。'
+                : '将重命名版本文件夹及核心 JSON/JAR 标识，并自动迁移独立配置与游玩统计。'}
+            </p>
+            <label className="mt-4 flex flex-col gap-1.5 text-xs">
+              <span className="font-medium">新版本名称</span>
+              <input
+                type="text"
+                value={verActionName}
+                onChange={(e) => setVerActionName(e.target.value)}
+                className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+              />
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeVerAction}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={verActionBusy || !verActionName.trim()}
+                onClick={submitVerAction}
+                className="btn-accent rounded-xl px-5 py-2 text-xs font-semibold disabled:opacity-50"
+              >
+                {verActionBusy ? '处理中...' : verAction.mode === 'clone' ? '确认克隆' : '确认重命名'}
               </button>
             </div>
           </div>

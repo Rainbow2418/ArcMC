@@ -87,6 +87,33 @@ pub fn is_allowed_update_url(url: &str) -> bool {
         || trimmed.starts_with("https://release-assets.githubusercontent.com/")
 }
 
+pub fn build_update_download_candidates(
+    direct_url: &str,
+    use_mirror: bool,
+    mirror_prefix: &str,
+) -> Result<Vec<String>, LauncherError> {
+    let direct = direct_url.trim();
+    if !is_allowed_update_url(direct) {
+        return Err(LauncherError::InvalidInput(
+            "更新包下载地址不受信任，仅允许从 ArcMC 官方 GitHub Release 下载".into(),
+        ));
+    }
+    let mut candidates = Vec::new();
+    if use_mirror {
+        let prefix = mirror_prefix.trim();
+        if prefix.starts_with("https://") {
+            let normalized = if prefix.ends_with('/') {
+                prefix.to_string()
+            } else {
+                format!("{prefix}/")
+            };
+            candidates.push(format!("{normalized}{direct}"));
+        }
+    }
+    candidates.push(direct.to_string());
+    Ok(candidates)
+}
+
 fn pick_windows_installer_asset(assets: &[GitHubAssetDto]) -> Option<&GitHubAssetDto> {
     assets
         .iter()
@@ -199,6 +226,36 @@ mod tests {
         ));
         assert!(!is_allowed_update_url("http://github.com/Rainbow2418/ArcMC/releases/a.exe"));
         assert!(!is_allowed_update_url("https://evil.example.com/ArcMC-setup.exe"));
+    }
+
+    #[test]
+    fn build_update_download_candidates_prepends_https_mirror_with_direct_fallback() {
+        let direct = "https://github.com/Rainbow2418/ArcMC/releases/download/v0.2.2/ArcMC_0.2.2_x64-setup.exe";
+        let with_mirror =
+            build_update_download_candidates(direct, true, "https://gh-proxy.com").unwrap();
+        assert_eq!(
+            with_mirror,
+            vec![
+                format!("https://gh-proxy.com/{direct}"),
+                direct.to_string()
+            ]
+        );
+
+        let no_mirror =
+            build_update_download_candidates(direct, false, "https://gh-proxy.com/").unwrap();
+        assert_eq!(no_mirror, vec![direct.to_string()]);
+
+        // Invalid mirror protocol is ignored safely, keeping direct URL
+        let bad_mirror =
+            build_update_download_candidates(direct, true, "http://insecure.local/").unwrap();
+        assert_eq!(bad_mirror, vec![direct.to_string()]);
+
+        assert!(build_update_download_candidates(
+            "https://evil.example.com/a.exe",
+            true,
+            "https://gh-proxy.com/"
+        )
+        .is_err());
     }
 
     #[test]

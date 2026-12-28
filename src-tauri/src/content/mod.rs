@@ -1,6 +1,7 @@
 pub mod curseforge;
 pub mod local;
 pub mod modrinth;
+pub mod saves;
 pub mod zh_dict;
 
 use serde::{Deserialize, Serialize};

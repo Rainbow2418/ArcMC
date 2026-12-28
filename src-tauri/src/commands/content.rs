@@ -11,6 +11,15 @@ use crate::content::modrinth::{
     check_modrinth_updates, fetch_modrinth_projects_by_slugs, list_modrinth_versions,
     resolve_modrinth_install_targets, search_modrinth,
 };
+use crate::content::saves::{
+    backup_world_save as save_backup_world, delete_instance_screenshot as save_delete_screenshot,
+    delete_save_backup as save_delete_backup, delete_world_save as save_delete_world,
+    export_world_save_zip as save_export_world_zip,
+    list_instance_screenshots as save_list_screenshots, list_save_backups as save_list_backups,
+    list_world_saves as save_list_worlds, read_instance_screenshot as save_read_screenshot,
+    restore_world_save_backup as save_restore_world, SaveBackupEntry, ScreenshotEntry,
+    WorldSaveSummary,
+};
 use crate::content::zh_dict::contains_cjk;
 use crate::content::{
     ContentKind, ContentUpdateCandidate, InstallContentResult, LocalContentItem, RemoteContentHit,
@@ -608,6 +617,132 @@ pub async fn apply_content_update(
     }
 
     Ok(final_name)
+}
+
+#[tauri::command]
+pub async fn list_world_saves(
+    state: State<'_, AppState>,
+    version_id: String,
+) -> Result<Vec<WorldSaveSummary>, LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || save_list_worlds(&game_dir))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn list_save_backups(
+    state: State<'_, AppState>,
+    version_id: String,
+    world_folder: String,
+) -> Result<Vec<SaveBackupEntry>, LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || save_list_backups(&game_dir, &world_folder))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn backup_world_save(
+    state: State<'_, AppState>,
+    version_id: String,
+    world_folder: String,
+) -> Result<SaveBackupEntry, LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || save_backup_world(&game_dir, &world_folder))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn restore_world_save_backup(
+    state: State<'_, AppState>,
+    version_id: String,
+    world_folder: String,
+    backup_file_name: String,
+) -> Result<(), LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || {
+        save_restore_world(&game_dir, &world_folder, &backup_file_name)
+    })
+    .await
+    .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn export_world_save(
+    state: State<'_, AppState>,
+    version_id: String,
+    world_folder: String,
+    dest_path: String,
+) -> Result<String, LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    let dest = PathBuf::from(dest_path);
+    tokio::task::spawn_blocking(move || save_export_world_zip(&game_dir, &world_folder, &dest))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn delete_world_save(
+    state: State<'_, AppState>,
+    version_id: String,
+    world_folder: String,
+) -> Result<(), LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || save_delete_world(&game_dir, &world_folder))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn delete_save_backup(
+    state: State<'_, AppState>,
+    version_id: String,
+    world_folder: String,
+    backup_file_name: String,
+) -> Result<(), LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || {
+        save_delete_backup(&game_dir, &world_folder, &backup_file_name)
+    })
+    .await
+    .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn list_instance_screenshots(
+    state: State<'_, AppState>,
+    version_id: String,
+) -> Result<Vec<ScreenshotEntry>, LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || save_list_screenshots(&game_dir))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn read_instance_screenshot(
+    state: State<'_, AppState>,
+    version_id: String,
+    file_name: String,
+) -> Result<String, LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || save_read_screenshot(&game_dir, &file_name))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn delete_instance_screenshot(
+    state: State<'_, AppState>,
+    version_id: String,
+    file_name: String,
+) -> Result<(), LauncherError> {
+    let game_dir = resolve_instance_game_dir(&state, &version_id)?;
+    tokio::task::spawn_blocking(move || save_delete_screenshot(&game_dir, &file_name))
+        .await
+        .map_err(|e| LauncherError::Internal(e.to_string()))?
 }
 
 #[cfg(test)]

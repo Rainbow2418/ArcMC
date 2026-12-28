@@ -495,6 +495,8 @@ pub async fn complete_mc_chain_with_endpoints(
         avatar_url,
         yggdrasil_api_url: None,
         yggdrasil_server_name: None,
+        custom_skin_path: None,
+        custom_skin_slim: None,
     };
     let tokens = MicrosoftTokens {
         ms_access_token: ms_access_token.to_string(),

@@ -8,6 +8,8 @@ export interface AccountMeta {
   avatarUrl?: string | null;
   yggdrasilApiUrl?: string | null;
   yggdrasilServerName?: string | null;
+  customSkinPath?: string | null;
+  customSkinSlim?: boolean | null;
 }
 
 export interface AccountSkinProfile {
@@ -15,7 +17,7 @@ export interface AccountSkinProfile {
   skinDataUrl?: string | null;
   capeDataUrl?: string | null;
   slim: boolean;
-  source: 'official' | 'yggdrasil' | 'default' | string;
+  source: 'official' | 'yggdrasil' | 'custom' | 'default' | string;
   fetchedAt: number;
 }
 
@@ -33,6 +35,16 @@ export interface DownloadSettings {
   source: DownloadSource;
   concurrency: number;
   maxRetries: number;
+  useUpdateMirror?: boolean;
+  updateMirrorUrl?: string;
+}
+
+export interface SourceLatencyResult {
+  id: string;
+  label: string;
+  ok: boolean;
+  latencyMs?: number | null;
+  error?: string | null;
 }
 
 export interface JavaSettings {
@@ -464,3 +476,45 @@ export type NavTab =
   | 'settings';
 
 export type SettingsTab = 'general' | 'java' | 'launch' | 'network';
+
+export interface WorldSaveSummary {
+  folderName: string;
+  worldName: string;
+  sizeBytes: number;
+  lastModified: number;
+  backupCount: number;
+  iconDataUrl?: string | null;
+}
+
+export interface SaveBackupEntry {
+  fileName: string;
+  filePath: string;
+  worldFolder: string;
+  sizeBytes: number;
+  createdAt: number;
+}
+
+export interface ScreenshotEntry {
+  fileName: string;
+  filePath: string;
+  sizeBytes: number;
+  createdAt: number;
+}
+
+export interface InstanceStorageEntry {
+  versionId: string;
+  sizeBytes: number;
+}
+
+export interface StorageOverview {
+  instances: InstanceStorageEntry[];
+  updatesCacheBytes: number;
+  skinsCacheBytes: number;
+  logsAndCrashesBytes: number;
+  runtimesBytes: number;
+}
+
+export interface CleanStorageResult {
+  freedBytes: number;
+  removedFiles: number;
+}

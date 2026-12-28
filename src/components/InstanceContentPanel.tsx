@@ -23,6 +23,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { useAppStore } from '../store/appStore';
+import { InstanceSavesPanel } from './InstanceSavesPanel';
+import { InstanceScreenshotsPanel } from './InstanceScreenshotsPanel';
 import {
   usePersistedViewMode,
   ViewModeMenu,
@@ -78,6 +80,7 @@ function formatSize(bytes: number): string {
 
 export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
   const { pushToast, setActiveTab, setSettingsTab } = useAppStore();
+  const [section, setSection] = useState<'content' | 'saves' | 'screenshots'>('content');
   const [kind, setKind] = useState<ContentKind>('mod');
   const [viewMode, setViewMode] = useState<'local' | 'remote'>('local');
   const [localViewMode, setLocalViewMode] = usePersistedViewMode<LocalContentViewMode>(
@@ -635,30 +638,37 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
                 MC {version.mcVersion}
               </span>
               <span className="font-mono text-[var(--text-secondary)]">
-                {gameDir}\{currentTabMeta.subdir}
+                {gameDir}\
+                {section === 'saves'
+                  ? 'saves'
+                  : section === 'screenshots'
+                    ? 'screenshots'
+                    : currentTabMeta.subdir}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => api.openPathInExplorer(`${gameDir}\\${currentTabMeta.subdir}`)}
-            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium hover:border-[var(--accent)]"
-          >
-            <FolderOpen className="h-3.5 w-3.5" />
-            打开目录
-          </button>
-          <button
-            type="button"
-            onClick={handleImportLocal}
-            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium hover:border-[var(--accent)]"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            导入本地文件
-          </button>
-        </div>
+        {section === 'content' && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => api.openPathInExplorer(`${gameDir}\\${currentTabMeta.subdir}`)}
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium hover:border-[var(--accent)]"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              打开目录
+            </button>
+            <button
+              type="button"
+              onClick={handleImportLocal}
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium hover:border-[var(--accent)]"
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+              导入本地文件
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Category Tabs + View Mode Switcher */}
@@ -668,9 +678,12 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setKind(tab.id)}
+              onClick={() => {
+                setSection('content');
+                setKind(tab.id);
+              }}
               className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                kind === tab.id
+                section === 'content' && kind === tab.id
                   ? 'btn-accent'
                   : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
               }`}
@@ -678,38 +691,74 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
               {tab.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setSection('saves')}
+            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              section === 'saves'
+                ? 'btn-accent'
+                : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+            }`}
+          >
+            存档备份
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('screenshots')}
+            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              section === 'screenshots'
+                ? 'btn-accent'
+                : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+            }`}
+          >
+            游戏截图
+          </button>
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setViewMode('local')}
-            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
-              viewMode === 'local'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Package className="h-3.5 w-3.5" />
-            <span>已安装 ({localItems.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('remote')}
-            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
-              viewMode === 'remote'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>在线市场</span>
-          </button>
-        </div>
+        {section === 'content' && (
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-black/15 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('local')}
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
+                viewMode === 'local'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Package className="h-3.5 w-3.5" />
+              <span>已安装 ({localItems.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('remote')}
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
+                viewMode === 'remote'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>在线市场</span>
+            </button>
+          </div>
+        )}
       </div>
 
+      {section === 'saves' && (
+        <div key="saves" className="tab-panel-enter flex min-h-0 flex-1 flex-col">
+          <InstanceSavesPanel versionId={version.id} gameDir={gameDir} />
+        </div>
+      )}
+
+      {section === 'screenshots' && (
+        <div key="screenshots" className="tab-panel-enter flex min-h-0 flex-1 flex-col">
+          <InstanceScreenshotsPanel versionId={version.id} gameDir={gameDir} />
+        </div>
+      )}
+
       {/* Full-width Local Installed Content */}
-      {viewMode === 'local' && (
+      {section === 'content' && viewMode === 'local' && (
         <section key="local" className="glass-card tab-panel-enter flex flex-col gap-3 rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-bold">
@@ -978,7 +1027,7 @@ export function InstanceContentPanel({ version, gameDir, onBack }: Props) {
       )}
 
       {/* Full-width Online Market (Modrinth / CurseForge) */}
-      {viewMode === 'remote' && (
+      {section === 'content' && viewMode === 'remote' && (
         <section key="remote" className="glass-card tab-panel-enter flex flex-col gap-3 rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-bold">

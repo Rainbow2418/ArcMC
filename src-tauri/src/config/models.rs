@@ -20,6 +20,10 @@ pub struct AccountMeta {
     pub avatar_url: Option<String>,
     pub yggdrasil_api_url: Option<String>,
     pub yggdrasil_server_name: Option<String>,
+    #[serde(default)]
+    pub custom_skin_path: Option<String>,
+    #[serde(default)]
+    pub custom_skin_slim: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -54,12 +58,20 @@ pub enum DownloadSource {
     Official,
 }
 
+fn default_update_mirror_url() -> String {
+    "https://gh-proxy.com/".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadSettings {
     pub source: DownloadSource,
     pub concurrency: usize,
     pub max_retries: usize,
+    #[serde(default)]
+    pub use_update_mirror: bool,
+    #[serde(default = "default_update_mirror_url")]
+    pub update_mirror_url: String,
 }
 
 impl Default for DownloadSettings {
@@ -68,6 +80,8 @@ impl Default for DownloadSettings {
             source: DownloadSource::Bmclapi,
             concurrency: 32,
             max_retries: 3,
+            use_update_mirror: false,
+            update_mirror_url: default_update_mirror_url(),
         }
     }
 }

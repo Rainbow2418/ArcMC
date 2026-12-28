@@ -28,6 +28,8 @@ pub fn create_offline_account(username: &str) -> Result<AccountMeta, LauncherErr
         avatar_url: None,
         yggdrasil_api_url: None,
         yggdrasil_server_name: None,
+        custom_skin_path: None,
+        custom_skin_slim: None,
     })
 }
 

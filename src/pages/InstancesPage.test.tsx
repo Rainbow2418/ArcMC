@@ -29,6 +29,12 @@ const mockStartImportModpack = vi.fn().mockResolvedValue({
 });
 
 const mockCreateShortcut = vi.fn().mockResolvedValue('C:\\Users\\Demo\\Desktop\\ArcMC - 1.21.4-Fabric.lnk');
+const mockCloneVersion = vi.fn().mockResolvedValue({
+  minecraftDir: 'C:\\mc',
+  versionIsolation: true,
+  java: { autoSelect: true, customJavaPath: null, extraJavaPaths: [] },
+  instanceOverrides: {},
+});
 
 vi.mock('../api/tauri', () => ({
   api: {
@@ -36,6 +42,7 @@ vi.mock('../api/tauri', () => ({
     openPathInExplorer: vi.fn(),
     saveInstanceOverride: (...args: unknown[]) => mockSaveOverride(...args),
     createInstanceShortcut: (...args: unknown[]) => mockCreateShortcut(...args),
+    cloneLocalVersion: (...args: unknown[]) => mockCloneVersion(...args),
     pickModpackArchive: (...args: unknown[]) => mockPickModpack(...args),
     inspectModpack: (...args: unknown[]) => mockInspectModpack(...args),
     pickSaveMrpackPath: vi.fn().mockResolvedValue('C:\\out\\pack.mrpack'),
@@ -46,6 +53,7 @@ vi.mock('../api/tauri', () => ({
     }),
     openExternalUrl: vi.fn(),
   },
+  isTauriRuntime: () => false,
   formatError: (e: unknown) => String(e),
 }));
 
@@ -138,6 +146,22 @@ describe('InstancesPage workflows', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /桌面快捷方式/i }));
     await waitFor(() => {
       expect(mockCreateShortcut).toHaveBeenCalledWith('1.21.4-Fabric');
+    });
+  });
+
+  it('opens clone modal from action menu and submits cloneLocalVersion', async () => {
+    mockCloneVersion.mockClear();
+    render(<InstancesPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /更多操作 1\.21\.4-Fabric/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /克隆版本/i }));
+
+    const input = await screen.findByLabelText(/新版本名称/i);
+    fireEvent.change(input, { target: { value: '1.21.4-Lab' } });
+    fireEvent.click(screen.getByRole('button', { name: /确认克隆/i }));
+
+    await waitFor(() => {
+      expect(mockCloneVersion).toHaveBeenCalledWith('1.21.4-Fabric', '1.21.4-Lab');
     });
   });
 });

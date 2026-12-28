@@ -6,6 +6,7 @@ import type {
   AccountSkinProfile,
   AppConfig,
   AppUpdateInfo,
+  CleanStorageResult,
   ContentKind,
   ContentUpdateCandidate,
   CrashAnalysis,
@@ -33,10 +34,15 @@ import type {
   RemoteContentVersion,
   RemoteSortBy,
   RunningInstanceInfo,
+  SaveBackupEntry,
   SavedServer,
+  ScreenshotEntry,
   ServerPingResult,
+  SourceLatencyResult,
   StartupLaunchRequest,
+  StorageOverview,
   VersionManifest,
+  WorldSaveSummary,
   YggdrasilAuthResult,
   YggdrasilDiscovery,
   YggdrasilProfile,
@@ -228,6 +234,45 @@ export const api = {
     fileName: string;
     fileSize?: number | null;
   }) => invoke<string>('download_and_run_installer', params),
+  benchmarkDownloadSources: () => invoke<SourceLatencyResult[]>('benchmark_download_sources'),
+
+  cloneLocalVersion: (sourceVersionId: string, newVersionId: string) =>
+    invoke<AppConfig>('clone_local_version', { sourceVersionId, newVersionId }),
+  renameLocalVersion: (oldVersionId: string, newVersionId: string) =>
+    invoke<AppConfig>('rename_local_version', { oldVersionId, newVersionId }),
+  getStorageOverview: () => invoke<StorageOverview>('get_storage_overview'),
+  cleanLauncherStorage: (targets: string[]) =>
+    invoke<CleanStorageResult>('clean_launcher_storage', { targets }),
+
+  listWorldSaves: (versionId: string) => invoke<WorldSaveSummary[]>('list_world_saves', { versionId }),
+  listSaveBackups: (versionId: string, worldFolder: string) =>
+    invoke<SaveBackupEntry[]>('list_save_backups', { versionId, worldFolder }),
+  backupWorldSave: (versionId: string, worldFolder: string) =>
+    invoke<SaveBackupEntry>('backup_world_save', { versionId, worldFolder }),
+  restoreWorldSaveBackup: (versionId: string, worldFolder: string, backupFileName: string) =>
+    invoke<void>('restore_world_save_backup', { versionId, worldFolder, backupFileName }),
+  exportWorldSave: (versionId: string, worldFolder: string, destPath: string) =>
+    invoke<string>('export_world_save', { versionId, worldFolder, destPath }),
+  deleteWorldSave: (versionId: string, worldFolder: string) =>
+    invoke<void>('delete_world_save', { versionId, worldFolder }),
+  deleteSaveBackup: (versionId: string, worldFolder: string, backupFileName: string) =>
+    invoke<void>('delete_save_backup', { versionId, worldFolder, backupFileName }),
+
+  listInstanceScreenshots: (versionId: string) =>
+    invoke<ScreenshotEntry[]>('list_instance_screenshots', { versionId }),
+  readInstanceScreenshot: (versionId: string, fileName: string) =>
+    invoke<string>('read_instance_screenshot', { versionId, fileName }),
+  deleteInstanceScreenshot: (versionId: string, fileName: string) =>
+    invoke<void>('delete_instance_screenshot', { versionId, fileName }),
+
+  setOfflineAccountSkinFile: (accountId: string, filePath: string, slim?: boolean) =>
+    invoke<AppConfig>('set_offline_account_skin_file', { accountId, filePath, slim }),
+  importOfflineSkinFromUsername: (accountId: string, mojangUsername: string) =>
+    invoke<AppConfig>('import_offline_skin_from_username', { accountId, mojangUsername }),
+  setOfflineAccountSkinModel: (accountId: string, slim: boolean) =>
+    invoke<AppConfig>('set_offline_account_skin_model', { accountId, slim }),
+  clearOfflineAccountSkin: (accountId: string) =>
+    invoke<AppConfig>('clear_offline_account_skin', { accountId }),
 
   importThemeWallpaper: (sourcePath: string) =>
     invoke<AppConfig>('import_theme_wallpaper', { sourcePath }),
@@ -280,6 +325,24 @@ export const api = {
       title: '导出 Modrinth 整合包 (.mrpack)',
       defaultPath: `${defaultName}.mrpack`,
       filters: [{ name: 'Modrinth 整合包', extensions: ['mrpack'] }],
+    });
+    return typeof res === 'string' ? res : null;
+  },
+  pickSaveZipPath: async (defaultName: string): Promise<string | null> => {
+    if (!isTauriRuntime()) return null;
+    const res = await saveDialog({
+      title: '导出世界存档 (.zip)',
+      defaultPath: `${defaultName}.zip`,
+      filters: [{ name: 'ZIP 存档压缩包', extensions: ['zip'] }],
+    });
+    return typeof res === 'string' ? res : null;
+  },
+  pickSkinPngFile: async (): Promise<string | null> => {
+    if (!isTauriRuntime()) return null;
+    const res = await openDialog({
+      multiple: false,
+      title: '选择 Minecraft 皮肤文件 (.png)',
+      filters: [{ name: 'Minecraft 皮肤 PNG', extensions: ['png'] }],
     });
     return typeof res === 'string' ? res : null;
   },

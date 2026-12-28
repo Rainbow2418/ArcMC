@@ -2,7 +2,9 @@ use crate::commands::AppState;
 use crate::download::pool::BatchDownloadItem;
 use crate::download::DownloadPool;
 use crate::error::LauncherError;
-use crate::updater::{check_github_update, is_allowed_update_url, AppUpdateInfo};
+use crate::updater::{
+    build_update_download_candidates, check_github_update, AppUpdateInfo,
+};
 use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
 
@@ -20,11 +22,18 @@ pub async fn download_and_run_installer(
     file_name: String,
     file_size: Option<u64>,
 ) -> Result<String, LauncherError> {
-    if !is_allowed_update_url(&download_url) {
-        return Err(LauncherError::InvalidInput(
-            "更新包下载地址不受信任，仅允许从 ArcMC 官方 GitHub Release 下载".into(),
-        ));
-    }
+    let (cfg, app_data_dir) = {
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        (guard.get(), guard.app_data_dir().to_path_buf())
+    };
+    let candidates = build_update_download_candidates(
+        &download_url,
+        cfg.download.use_update_mirror,
+        &cfg.download.update_mirror_url,
+    )?;
 
     let raw_name = file_name
         .rsplit(['/', '\\'])
@@ -49,13 +58,6 @@ pub async fn download_and_run_installer(
         ));
     }
 
-    let (cfg, app_data_dir) = {
-        let guard = state
-            .config
-            .lock()
-            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
-        (guard.get(), guard.app_data_dir().to_path_buf())
-    };
     let updates_dir = app_data_dir.join("cache").join("updates");
     std::fs::create_dir_all(&updates_dir)?;
     let dest = updates_dir.join(&safe_name);
@@ -81,7 +83,7 @@ pub async fn download_and_run_installer(
             &task_id,
             "下载 ArcMC 新版安装包",
             vec![BatchDownloadItem {
-                candidates: vec![download_url.trim().to_string()],
+                candidates,
                 dest: dest.clone(),
                 sha1: None,
                 sha512: None,

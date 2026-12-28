@@ -83,7 +83,7 @@ export function SkinViewer3D({
         setLoading(false);
       }
     },
-    [account],
+    [account?.id, account?.customSkinPath, account?.customSkinSlim],
   );
 
   useEffect(() => {

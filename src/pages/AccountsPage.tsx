@@ -46,6 +46,8 @@ export function AccountsPage() {
   const [yggEmail, setYggEmail] = useState('');
   const [yggPass, setYggPass] = useState('');
   const [yggPendingAuth, setYggPendingAuth] = useState<YggdrasilAuthResult | null>(null);
+  const [skinLookupName, setSkinLookupName] = useState('');
+  const [skinBusy, setSkinBusy] = useState(false);
   const activeAccount = config.accounts.find((a) => a.id === config.activeAccountId) ?? null;
 
   const handleAddOffline = async (e: React.FormEvent) => {
@@ -176,6 +178,71 @@ export function AccountsPage() {
     }
   };
 
+  const handleUploadOfflineSkin = async () => {
+    if (!activeAccount || activeAccount.kind !== 'offline') return;
+    const filePath = await api.pickSkinPngFile();
+    if (!filePath) return;
+    setSkinBusy(true);
+    try {
+      const updated = await api.setOfflineAccountSkinFile(
+        activeAccount.id,
+        filePath,
+        activeAccount.customSkinSlim ?? undefined,
+      );
+      replaceConfigLocal(updated);
+      pushToast('success', '已更新离线角色皮肤');
+    } catch (err) {
+      pushToast('error', formatError(err));
+    } finally {
+      setSkinBusy(false);
+    }
+  };
+
+  const handleImportMojangSkin = async () => {
+    if (!activeAccount || activeAccount.kind !== 'offline' || !skinLookupName.trim()) return;
+    setSkinBusy(true);
+    try {
+      const updated = await api.importOfflineSkinFromUsername(
+        activeAccount.id,
+        skinLookupName.trim(),
+      );
+      replaceConfigLocal(updated);
+      setSkinLookupName('');
+      pushToast('success', '已从正版皮肤站导入外观');
+    } catch (err) {
+      pushToast('error', formatError(err));
+    } finally {
+      setSkinBusy(false);
+    }
+  };
+
+  const handleSetOfflineModel = async (slim: boolean) => {
+    if (!activeAccount || activeAccount.kind !== 'offline') return;
+    setSkinBusy(true);
+    try {
+      const updated = await api.setOfflineAccountSkinModel(activeAccount.id, slim);
+      replaceConfigLocal(updated);
+    } catch (err) {
+      pushToast('error', formatError(err));
+    } finally {
+      setSkinBusy(false);
+    }
+  };
+
+  const handleClearOfflineSkin = async () => {
+    if (!activeAccount || activeAccount.kind !== 'offline') return;
+    setSkinBusy(true);
+    try {
+      const updated = await api.clearOfflineAccountSkin(activeAccount.id);
+      replaceConfigLocal(updated);
+      pushToast('info', '已恢复默认皮肤');
+    } catch (err) {
+      pushToast('error', formatError(err));
+    } finally {
+      setSkinBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6 pb-10">
       <div>
@@ -211,6 +278,80 @@ export function AccountsPage() {
               <p className="text-[11px] text-[var(--text-secondary)]">
                 拖拽角色可 360° 旋转查看皮肤与披风
               </p>
+
+              {activeAccount.kind === 'offline' && (
+                <div className="mt-3 flex w-full flex-col gap-2 border-t border-[var(--border-subtle)]/60 pt-3 text-left">
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    离线角色外观
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={skinBusy}
+                      onClick={handleUploadOfflineSkin}
+                      className="btn-accent flex-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                    >
+                      上传本地皮肤 (.png)
+                    </button>
+                    {activeAccount.customSkinPath && (
+                      <button
+                        type="button"
+                        disabled={skinBusy}
+                        onClick={handleClearOfflineSkin}
+                        className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:border-rose-400 hover:text-rose-300"
+                      >
+                        恢复默认
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      placeholder="按正版 ID 拉取..."
+                      value={skinLookupName}
+                      onChange={(e) => setSkinLookupName(e.target.value)}
+                      className="selectable min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-black/15 px-2.5 py-1 text-[11px] outline-none focus:border-[var(--accent)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={skinBusy || !skinLookupName.trim()}
+                      onClick={handleImportMojangSkin}
+                      className="shrink-0 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--accent)] disabled:opacity-50"
+                    >
+                      拉取
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-subtle)] bg-black/15 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      disabled={skinBusy}
+                      onClick={() => handleSetOfflineModel(false)}
+                      className={`rounded-md py-1 font-medium transition ${
+                        !activeAccount.customSkinSlim
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      Steve 经典
+                    </button>
+                    <button
+                      type="button"
+                      disabled={skinBusy}
+                      onClick={() => handleSetOfflineModel(true)}
+                      className={`rounded-md py-1 font-medium transition ${
+                        activeAccount.customSkinSlim
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      Alex 纤细
+                    </button>
+                  </div>
+                  <div className="text-[10px] leading-relaxed text-[var(--text-secondary)]">
+                    用于启动器内 3D 预览展示（离线进服显示需配合 CustomSkinLoader 等皮肤模组）。
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-xs text-[var(--text-secondary)]">

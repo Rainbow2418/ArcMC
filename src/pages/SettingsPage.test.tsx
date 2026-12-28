@@ -4,10 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../types/launcher';
 import { SettingsPage } from './SettingsPage';
 
+const mockBenchmarkSources = vi.fn().mockResolvedValue([
+  { id: 'bmclapi', label: 'BMCLAPI 国内镜像', ok: true, latencyMs: 42, error: null },
+  { id: 'official', label: 'Mojang 官方源', ok: true, latencyMs: 350, error: null },
+  { id: 'github', label: 'GitHub Releases API', ok: false, latencyMs: null, error: 'timeout' },
+]);
+
 vi.mock('../api/tauri', () => ({
   api: {
     hasCurseforgeApiKey: vi.fn().mockResolvedValue(false),
     setCurseforgeApiKey: vi.fn().mockResolvedValue(true),
+    benchmarkDownloadSources: () => mockBenchmarkSources(),
     pickDirectory: vi.fn(),
     pickJavaExecutable: vi.fn(),
     probeJavaPath: vi.fn(),
@@ -146,5 +153,19 @@ describe('SettingsPage customEnv textarea editing', () => {
     render(<SettingsPage />);
     fireEvent.click(screen.getByRole('button', { name: /检查更新/i }));
     expect(mockCheckAppUpdate).toHaveBeenCalledWith(true);
+  });
+
+  it('benchmarks download sources and toggles update mirror in Network tab', async () => {
+    mockBenchmarkSources.mockClear();
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /网络与密钥/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /测试下载源延迟/i }));
+    expect(await screen.findByText('42 ms')).toBeInTheDocument();
+    expect(mockBenchmarkSources).toHaveBeenCalledTimes(1);
+
+    const mirrorToggle = screen.getByLabelText(/应用更新国内加速代理/i);
+    fireEvent.click(mirrorToggle);
+    expect(latestConfig.download.useUpdateMirror).toBe(true);
   });
 });

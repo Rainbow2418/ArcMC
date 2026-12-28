@@ -2,7 +2,10 @@ use crate::auth::microsoft::{
     login_with_auth_code_pkce, poll_device_code_and_login, start_device_code, DeviceCodePrompt,
 };
 use crate::auth::offline::create_offline_account;
-use crate::auth::skin::{resolve_account_skin, AccountSkinProfile};
+use crate::auth::skin::{
+    fetch_mojang_skin_by_username, resolve_account_skin, validate_minecraft_skin_png,
+    AccountSkinProfile,
+};
 use crate::auth::yggdrasil::{
     authenticate, bind_profile, discover_api_root, format_uuid_hyphenated, YggdrasilAuthResult,
     YggdrasilDiscovery, YggdrasilProfile,
@@ -116,6 +119,8 @@ pub async fn save_yggdrasil_account(
         avatar_url: None,
         yggdrasil_api_url: Some(clean_api),
         yggdrasil_server_name: Some(server_name),
+        custom_skin_path: None,
+        custom_skin_slim: None,
     };
 
     let mut cfg_mgr = state
@@ -253,6 +258,14 @@ pub fn delete_account(
         .lock()
         .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
     let mut cfg = cfg_mgr.get();
+    if let Some(removed) = cfg.accounts.iter().find(|a| a.id == account_id) {
+        if let Some(ref skin_file) = removed.custom_skin_path {
+            if let Ok(safe) = crate::content::saves::validate_single_segment(skin_file) {
+                let p = cfg_mgr.app_data_dir().join("cache").join("skins").join("custom").join(safe);
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
     cfg.accounts.retain(|a| a.id != account_id);
     if cfg.active_account_id.as_deref() == Some(&account_id) {
         cfg.active_account_id = cfg.accounts.first().map(|a| a.id.clone());
@@ -289,4 +302,147 @@ pub async fn fetch_account_skin(
         force_refresh.unwrap_or(false),
     )
     .await
+}
+
+fn sanitize_skin_filename(account_id: &str) -> String {
+    let clean: String = account_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    format!("{clean}.png")
+}
+
+#[tauri::command]
+pub fn set_offline_account_skin_file(
+    state: State<'_, AppState>,
+    account_id: String,
+    file_path: String,
+    slim: Option<bool>,
+) -> Result<AppConfig, LauncherError> {
+    let bytes = std::fs::read(&file_path)
+        .map_err(|e| LauncherError::InvalidInput(format!("无法读取皮肤文件: {e}")))?;
+    validate_minecraft_skin_png(&bytes)?;
+
+    let mut cfg_mgr = state
+        .config
+        .lock()
+        .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+    let mut cfg = cfg_mgr.get();
+    let acc = cfg
+        .accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| LauncherError::InvalidInput("目标账号不存在".into()))?;
+    if acc.kind != crate::config::models::AccountKind::Offline {
+        return Err(LauncherError::InvalidInput("仅离线账号支持本地自定义皮肤".into()));
+    }
+
+    let custom_dir = cfg_mgr.app_data_dir().join("cache").join("skins").join("custom");
+    std::fs::create_dir_all(&custom_dir)?;
+    let dest_name = sanitize_skin_filename(&account_id);
+    std::fs::write(custom_dir.join(&dest_name), &bytes)?;
+
+    acc.custom_skin_path = Some(dest_name);
+    if let Some(s) = slim {
+        acc.custom_skin_slim = Some(s);
+    }
+    cfg_mgr.save(cfg.clone())?;
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub async fn import_offline_skin_from_username(
+    state: State<'_, AppState>,
+    account_id: String,
+    mojang_username: String,
+) -> Result<AppConfig, LauncherError> {
+    {
+        let cfg_mgr = state
+            .config
+            .lock()
+            .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+        let cfg = cfg_mgr.get();
+        let acc = cfg
+            .accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| LauncherError::InvalidInput("目标账号不存在".into()))?;
+        if acc.kind != crate::config::models::AccountKind::Offline {
+            return Err(LauncherError::InvalidInput("仅离线账号支持导入皮肤".into()));
+        }
+    }
+
+    let (bytes, slim) = fetch_mojang_skin_by_username(&state.client, &mojang_username).await?;
+
+    let mut cfg_mgr = state
+        .config
+        .lock()
+        .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+    let mut cfg = cfg_mgr.get();
+    let acc = cfg
+        .accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| LauncherError::InvalidInput("目标账号不存在".into()))?;
+
+    let custom_dir = cfg_mgr.app_data_dir().join("cache").join("skins").join("custom");
+    std::fs::create_dir_all(&custom_dir)?;
+    let dest_name = sanitize_skin_filename(&account_id);
+    std::fs::write(custom_dir.join(&dest_name), &bytes)?;
+
+    acc.custom_skin_path = Some(dest_name);
+    acc.custom_skin_slim = Some(slim);
+    cfg_mgr.save(cfg.clone())?;
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn set_offline_account_skin_model(
+    state: State<'_, AppState>,
+    account_id: String,
+    slim: bool,
+) -> Result<AppConfig, LauncherError> {
+    let mut cfg_mgr = state
+        .config
+        .lock()
+        .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+    let mut cfg = cfg_mgr.get();
+    let acc = cfg
+        .accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| LauncherError::InvalidInput("目标账号不存在".into()))?;
+    if acc.kind != crate::config::models::AccountKind::Offline {
+        return Err(LauncherError::InvalidInput("仅离线账号支持切换皮肤模型".into()));
+    }
+    acc.custom_skin_slim = Some(slim);
+    cfg_mgr.save(cfg.clone())?;
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn clear_offline_account_skin(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<AppConfig, LauncherError> {
+    let mut cfg_mgr = state
+        .config
+        .lock()
+        .map_err(|_| LauncherError::Internal("配置锁异常".into()))?;
+    let mut cfg = cfg_mgr.get();
+    let custom_dir = cfg_mgr.app_data_dir().join("cache").join("skins").join("custom");
+    let acc = cfg
+        .accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| LauncherError::InvalidInput("目标账号不存在".into()))?;
+    if let Some(ref skin_file) = acc.custom_skin_path {
+        if let Ok(safe) = crate::content::saves::validate_single_segment(skin_file) {
+            let _ = std::fs::remove_file(custom_dir.join(safe));
+        }
+    }
+    acc.custom_skin_path = None;
+    acc.custom_skin_slim = None;
+    cfg_mgr.save(cfg.clone())?;
+    Ok(cfg)
 }

@@ -5,14 +5,16 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  Gauge,
   Globe,
   HardDrive,
   KeyRound,
   Monitor,
   RefreshCw,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import pkg from '../../package.json';
 import { api, formatError, isTauriRuntime } from '../api/tauri';
 import { MemoryRangeSlider } from '../components/MemoryRangeSlider';
@@ -22,7 +24,16 @@ import type {
   MicrosoftOAuthMode,
   PostLaunchAction,
   SettingsTab,
+  SourceLatencyResult,
+  StorageOverview,
 } from '../types/launcher';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
 
 function formatEnvLines(env: Record<string, string>): string {
   return Object.entries(env)
@@ -79,8 +90,55 @@ export function SettingsPage() {
   const [hasCfKey, setHasCfKey] = useState(false);
   const [cfKeyInput, setCfKeyInput] = useState('');
   const [showClientId, setShowClientId] = useState(false);
+  const [storage, setStorage] = useState<StorageOverview | null>(null);
+  const [loadingStorage, setLoadingStorage] = useState(false);
+  const [cleaningTarget, setCleaningTarget] = useState<string | null>(null);
+  const [benchmarks, setBenchmarks] = useState<SourceLatencyResult[] | null>(null);
+  const [benchmarking, setBenchmarking] = useState(false);
   const [envText, setEnvText] = useState(() => formatEnvLines(config.launch?.customEnv ?? {}));
   const envFocusedRef = useRef(false);
+
+  const loadStorage = useCallback(async () => {
+    if (!isTauriRuntime() || typeof api.getStorageOverview !== 'function') return;
+    setLoadingStorage(true);
+    try {
+      const res = await api.getStorageOverview();
+      setStorage(res);
+    } catch {
+      // ignore storage probe error
+    } finally {
+      setLoadingStorage(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStorage();
+  }, [loadStorage]);
+
+  const handleCleanStorage = async (target: string, label: string) => {
+    setCleaningTarget(target);
+    try {
+      const res = await api.cleanLauncherStorage([target]);
+      pushToast('success', `已清理${label}：释放 ${formatBytes(res.freedBytes)}（${res.removedFiles} 项）`);
+      await loadStorage();
+    } catch (e) {
+      pushToast('error', formatError(e));
+    } finally {
+      setCleaningTarget(null);
+    }
+  };
+
+  const handleBenchmark = async () => {
+    setBenchmarking(true);
+    try {
+      const res = await api.benchmarkDownloadSources();
+      setBenchmarks(res);
+    } catch (e) {
+      pushToast('error', formatError(e));
+    } finally {
+      setBenchmarking(false);
+    }
+  };
 
   useEffect(() => {
     if (!envFocusedRef.current) {
@@ -287,6 +345,89 @@ export function SettingsPage() {
                 className="h-4 w-4 cursor-pointer"
               />
             </label>
+          </section>
+
+          <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                <Trash2 className="h-4 w-4" />
+                存储空间与缓存清理
+              </h2>
+              <button
+                type="button"
+                disabled={loadingStorage}
+                onClick={loadStorage}
+                className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent)] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingStorage ? 'animate-spin' : ''}`} />
+                <span>统计空间</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="rounded-xl border border-[var(--border-subtle)] p-3 text-xs">
+                <div className="text-[var(--text-secondary)]">已安装版本总占用（{storage?.instances.length ?? 0} 个）</div>
+                <div className="mt-1 font-mono text-sm font-bold">
+                  {storage
+                    ? formatBytes(storage.instances.reduce((acc, i) => acc + i.sizeBytes, 0))
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--border-subtle)] p-3 text-xs">
+                <div className="text-[var(--text-secondary)]">自动下载 Java 运行时</div>
+                <div className="mt-1 font-mono text-sm font-bold">
+                  {storage ? formatBytes(storage.runtimesBytes) : '—'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {(
+                [
+                  [
+                    'updates_cache',
+                    '更新安装包缓存',
+                    '已下载的历史升级安装程序（cache/updates）',
+                    storage?.updatesCacheBytes ?? 0,
+                  ],
+                  [
+                    'logs_and_crashes',
+                    '游戏日志与崩溃报告',
+                    '全局与各版本 logs/、crash-reports/ 目录',
+                    storage?.logsAndCrashesBytes ?? 0,
+                  ],
+                  [
+                    'skins_cache',
+                    '在线皮肤缓存',
+                    '正版与外置皮肤临时缓存（保留离线自定义皮肤）',
+                    storage?.skinsCacheBytes ?? 0,
+                  ],
+                ] as const
+              ).map(([target, title, desc, bytes]) => (
+                <div
+                  key={target}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs"
+                >
+                  <div>
+                    <div className="font-medium">
+                      {title}{' '}
+                      <span className="ml-1 font-mono text-[11px] text-[var(--accent)]">
+                        {storage ? formatBytes(bytes) : '—'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">{desc}</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={cleaningTarget === target}
+                    onClick={() => handleCleanStorage(target, title)}
+                    className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent)] disabled:opacity-50"
+                  >
+                    {cleaningTarget === target ? '清理中...' : '一键清理'}
+                  </button>
+                </div>
+              ))}
+            </div>
           </section>
 
           <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
@@ -728,9 +869,52 @@ export function SettingsPage() {
       {activeSettingsTab === 'network' && (
         <div className="tab-panel-enter flex flex-col gap-5">
           <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              下载源与并发
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                <Globe className="h-4 w-4" />
+                下载源与并发
+              </h2>
+              <button
+                type="button"
+                disabled={benchmarking}
+                onClick={handleBenchmark}
+                className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent)] disabled:opacity-50"
+              >
+                <Gauge className={`h-3.5 w-3.5 ${benchmarking ? 'animate-spin' : ''}`} />
+                <span>{benchmarking ? '测速中...' : '测试下载源延迟'}</span>
+              </button>
+            </div>
+
+            {benchmarks && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {benchmarks.map((b) => (
+                  <div
+                    key={b.id}
+                    className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2 text-xs"
+                  >
+                    <span className="truncate font-medium">{b.label}</span>
+                    {b.ok && b.latencyMs !== null && b.latencyMs !== undefined ? (
+                      <span
+                        className={`font-mono font-bold ${
+                          b.latencyMs < 300
+                            ? 'text-emerald-400'
+                            : b.latencyMs < 1000
+                              ? 'text-amber-300'
+                              : 'text-rose-300'
+                        }`}
+                      >
+                        {b.latencyMs} ms
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-rose-400" title={b.error ?? ''}>
+                        超时/不可达
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {(
                 [
@@ -778,6 +962,50 @@ export function SettingsPage() {
                 }
               />
             </label>
+
+            <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] p-3.5">
+              <label className="flex cursor-pointer items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold">应用更新国内加速代理（GitHub Releases）</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    开启后，软件更新下载安装包会优先走加速镜像，失败时自动回退 GitHub 官方直连。
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.download.useUpdateMirror)}
+                  onChange={(e) =>
+                    updateConfig({
+                      ...config,
+                      download: {
+                        ...config.download,
+                        useUpdateMirror: e.target.checked,
+                        updateMirrorUrl: config.download.updateMirrorUrl || 'https://gh-proxy.com/',
+                      },
+                    })
+                  }
+                  className="h-4 w-4 cursor-pointer"
+                />
+              </label>
+              {config.download.useUpdateMirror && (
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    镜像前缀 URL（必须为 https://）
+                  </span>
+                  <input
+                    type="text"
+                    value={config.download.updateMirrorUrl ?? 'https://gh-proxy.com/'}
+                    onChange={(e) =>
+                      updateConfig({
+                        ...config,
+                        download: { ...config.download, updateMirrorUrl: e.target.value },
+                      })
+                    }
+                    className="selectable rounded-xl border border-[var(--border-subtle)] bg-black/15 px-3 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                  />
+                </label>
+              )}
+            </div>
           </section>
 
           <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
