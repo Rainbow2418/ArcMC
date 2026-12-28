@@ -35,11 +35,27 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "ArcMC",
+    "shortDescription": "ArcMC Minecraft Launcher",
+    "homepage": "https://github.com/Rainbow2418/ArcMC",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": true,
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "nsis/sidebar.bmp",
+        "headerImage": "nsis/header.bmp",
+        "startMenuFolder": "ArcMC",
+        "compression": "lzma"
+      }
+    }
   }
 }
