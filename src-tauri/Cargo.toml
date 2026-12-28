@@ -1,6 +1,6 @@
 [package]
 name = "mc-launcher"
-version = "0.2.2"
+version = "0.3.0"
 description = "Modern Windows Minecraft launcher built with Tauri v2, Rust, and React"
 authors = ["Local User"]
 license = "GPL-3.0-only"
